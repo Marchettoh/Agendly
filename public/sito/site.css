@@ -421,3 +421,23 @@ h2 .accent-casa { color: var(--casa-dark); }
 .ev.pers .b em { color: #15803d; }
 .slot.pers { background: rgba(22, 163, 74, .14); border-color: #22c55e; color: #dcfce7; }
 .slot .who { display: inline-block; margin-top: 4px; font-size: 10.5px; font-weight: 700; padding: 2px 6px; border-radius: 6px; background: rgba(255, 255, 255, .12); }
+
+/* ---------- Prezzi ---------- */
+.beta-note { display: flex; gap: 12px; align-items: flex-start; max-width: 760px; margin: -20px auto 36px; padding: 16px 20px; border-radius: 16px; background: #f0fdf4; border: 1px solid #bbf7d0; color: #14532d; font-size: 15px; }
+.beta-note svg { width: 22px; height: 22px; flex-shrink: 0; color: var(--success); margin-top: 1px; }
+.plans { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; align-items: stretch; }
+.plan { display: flex; flex-direction: column; }
+.plan .plan-for { margin-bottom: 18px; }
+.plan .price { display: flex; align-items: baseline; gap: 8px; margin: 0; color: #0f172a; }
+.plan .price b { font-size: 40px; font-weight: 800; letter-spacing: -1px; line-height: 1.1; }
+.plan .price span { color: var(--muted); font-size: 15px; }
+.plan .price-year { font-size: 13.5px !important; margin-top: 6px; }
+.plan ul { list-style: none; display: grid; gap: 10px; margin: 22px 0 26px; padding: 0; }
+.plan li { display: flex; gap: 10px; font-size: 14.5px; color: var(--ink); }
+.plan li svg { width: 18px; height: 18px; color: var(--success); flex-shrink: 0; margin-top: 3px; }
+.plan .btn { margin-top: auto; justify-content: center; }
+.plan-top { border: 2px solid var(--brand); box-shadow: 0 18px 40px rgba(37, 99, 235, .14); }
+.plan-badge { position: absolute; top: 18px; right: 18px; font-size: 11px; font-weight: 800; letter-spacing: .5px; text-transform: uppercase; color: var(--brand); background: var(--brand-light); padding: 4px 9px; border-radius: 999px; }
+.btn-outline { border: 1.5px solid #cbd5e1; color: #0f172a; background: #fff; }
+.btn-outline:hover { border-color: var(--brand); color: var(--brand); transform: translateY(-2px); }
+@media (max-width: 960px) { .plans { grid-template-columns: 1fr; max-width: 520px; margin: 0 auto; } }
