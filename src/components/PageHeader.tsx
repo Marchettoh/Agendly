@@ -8,7 +8,7 @@ export function PageHeader({ title, subtitle, back, actions }: { title: string; 
     <header className="sticky top-0 z-30 -mx-4 mb-4 flex items-center gap-2 bg-surface/90 px-4 pb-3 pt-[calc(0.75rem+env(safe-area-inset-top))] backdrop-blur dark:bg-night/90 md:static md:mx-0 md:bg-transparent md:px-0 md:pt-6 md:backdrop-blur-none">
       {back && (
         <button
-          onClick={() => (window.history.length > 1 ? navigate(-1) : navigate('/'))}
+          onClick={() => (window.history.length > 1 ? navigate(-1) : navigate('/oggi'))}
           aria-label="Indietro"
           className="-ml-2 rounded-full p-2 text-brand-dark hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-white/5"
         >

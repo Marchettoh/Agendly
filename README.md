@@ -95,6 +95,21 @@ agendas/{id}/items/{itemId}   solo negli spazi Lavoro
 
 Nell'app: filtro **Tutto / Casa / Lavoro** in Oggi e Agenda, pagina **Team** per i titolari (settimana per dipendente, ritardi, assegnazione), gestione ruoli in *Impostazioni → Casa e Lavoro*. Un dipendente legge lo spazio Lavoro con due query (`assignees array-contains uid` e `visibility == 'team'`), le uniche che le regole gli consentono.
 
+## Sito vetrina e ingresso nell'app
+
+La radice del dominio (`/`) è il **sito vetrina** statico di Agendly; la web app vive in `app.html` e risponde a tutte le altre rotte.
+
+| Percorso | Cosa serve |
+| --- | --- |
+| `/` | sito vetrina (`public/index.html`, stili e script in `public/sito/`) |
+| `/privacy`, `/cookie` | privacy e cookie policy (`public/privacy.html`, `public/cookie.html`) |
+| `/oggi` | vista Oggi della web app (prima era `/`); è anche lo `start_url` della PWA |
+| tutto il resto | web app (`app.html`, rewrite di Firebase Hosting e fallback del service worker) |
+
+Dal sito si entra solo con **Accedi**, che apre `/benvenuto?tour=1`: la breve presentazione compare sempre (anche a chi l'ha già vista) e poi porta al login. Chi è già connesso salta direttamente a `/oggi`. Chi apre l'app installata dalla schermata Home arriva su `/oggi` e non vede il sito.
+
+Il sito non usa librerie esterne né tracker (banner "Solo cookie tecnici"). Prima di andare online vanno completati i dati del titolare nelle pagine privacy e cookie; se la web app avrà un dominio personalizzato, aggiorna canonical, Open Graph, `robots.txt` e `sitemap.xml` in `public/`.
+
 ## Requisiti
 
 - Node.js 22+ e npm

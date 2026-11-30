@@ -7,21 +7,23 @@
 <meta name="description" content="Agendly è l’agenda che concilia casa e lavoro: il titolare vede solo gli impegni lavorativi del team, la famiglia solo quelli di casa. Promemoria push, viste giorno, settimana e mese, funziona anche offline." />
 <meta name="theme-color" content="#0B1220" />
 <meta name="color-scheme" content="light" />
-<link rel="canonical" href="https://agendly.framelabweb.it/" />
+<link rel="canonical" href="https://agendly-372bf.web.app/" />
 <meta property="og:type" content="website" />
 <meta property="og:site_name" content="Agendly" />
 <meta property="og:locale" content="it_IT" />
-<meta property="og:url" content="https://agendly.framelabweb.it/" />
+<meta property="og:url" content="https://agendly-372bf.web.app/" />
 <meta property="og:title" content="Agendly · Casa e lavoro in un’unica agenda" />
 <meta property="og:description" content="Il titolare vede solo il lavoro, la famiglia solo la casa. Tu vedi tutto, in un’unica app." />
-<meta property="og:image" content="https://agendly.framelabweb.it/assets/img/og-agendly.png" />
+<meta property="og:image" content="https://agendly-372bf.web.app/sito/img/og-agendly.png" />
 <meta property="og:image:width" content="1200" />
 <meta property="og:image:height" content="630" />
 <meta name="twitter:card" content="summary_large_image" />
-<link rel="icon" href="favicon.svg" type="image/svg+xml" />
-<link rel="icon" href="favicon.ico" sizes="32x32" />
-<link rel="preload" href="assets/fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin />
-<link rel="stylesheet" href="assets/site.css" />
+<link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+<link rel="icon" href="/favicon.ico" sizes="32x32" />
+<link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+<link rel="manifest" href="/manifest.webmanifest" />
+<link rel="preload" href="/sito/fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin />
+<link rel="stylesheet" href="/sito/site.css" />
 <script>document.documentElement.classList.replace('no-js', 'js');</script>
 <script type="application/ld+json">
 {
@@ -31,7 +33,7 @@
   "applicationCategory": "BusinessApplication",
   "operatingSystem": "Web, Android, iOS (PWA)",
   "inLanguage": "it",
-  "url": "https://agendly.framelabweb.it/",
+  "url": "https://agendly-372bf.web.app/",
   "description": "Agenda che concilia casa e lavoro, con spazi separati e visibilità per ruolo.",
   "publisher": { "@type": "Organization", "name": "Frame Lab", "url": "https://www.framelabweb.it" }
 }
@@ -87,8 +89,7 @@
       </ul>
     </nav>
     <div class="nav-actions">
-      <a class="btn btn-ghost btn-sm" href="https://agendly-372bf.web.app/accedi"><svg aria-hidden="true"><use href="#i-login"/></svg>Accedi</a>
-      <a class="btn btn-primary btn-sm" href="https://agendly-372bf.web.app/registrati">Crea account</a>
+      <a class="btn btn-primary btn-sm nav-login" href="/benvenuto?tour=1"><svg aria-hidden="true"><use href="#i-login"/></svg>Accedi</a>
       <button class="nav-toggle" type="button" aria-label="Apri il menu" aria-expanded="false" aria-controls="mobile-menu"><span></span></button>
     </div>
   </div>
@@ -98,8 +99,7 @@
     <a href="#funzioni">Funzioni</a>
     <a href="#aziende">Per le aziende</a>
     <a href="#faq">FAQ</a>
-    <a class="btn btn-ghost" href="https://agendly-372bf.web.app/accedi">Accedi</a>
-    <a class="btn btn-primary" href="https://agendly-372bf.web.app/registrati">Crea il tuo account</a>
+    <a class="btn btn-primary" href="/benvenuto?tour=1">Accedi</a>
   </div>
 </header>
 
@@ -122,7 +122,7 @@
       </h1>
       <p class="hero-sub fade-up" style="animation-delay:.5s">Con Agendly tieni tutti i tuoi impegni in un solo posto. Il titolare vede solo quelli di <strong style="color:#93c5fd">lavoro</strong>, la famiglia solo quelli di <strong style="color:#fcd34d">casa</strong>. Tu vedi tutto, e nessuno vede più di quello che deve.</p>
       <div class="hero-ctas fade-up" style="animation-delay:.62s">
-        <a class="btn btn-primary" href="https://agendly-372bf.web.app/registrati">Crea il tuo account <svg aria-hidden="true"><use href="#i-arrow"/></svg></a>
+        <a class="btn btn-primary" href="/benvenuto?tour=1">Accedi <svg aria-hidden="true"><use href="#i-arrow"/></svg></a>
         <a class="btn btn-ghost" href="#privacy">Guarda chi vede cosa</a>
       </div>
       <ul class="hero-badges fade-up" style="animation-delay:.74s">
@@ -350,7 +350,7 @@
     </div>
     <div class="timeline" id="timeline">
       <div class="tl-fill" aria-hidden="true"></div>
-      <div class="step"><span class="num">1</span><h3>Crea il tuo account</h3><p>Con email e password o con Google. Trovi subito la tua agenda personale, privata.</p></div>
+      <div class="step"><span class="num">1</span><h3>Premi Accedi</h3><p>Una breve presentazione, poi crei il tuo account con email e password o con Google. Trovi subito la tua agenda personale, privata.</p></div>
       <div class="step"><span class="num">2</span><h3>Apri lo spazio Lavoro e invita il team</h3><p>Il titolare crea l’azienda e condivide il link di invito con i dipendenti.</p></div>
       <div class="step"><span class="num">3</span><h3>Apri lo spazio Casa e invita la famiglia</h3><p>Un altro link, per le persone di casa. Vedranno solo gli impegni di famiglia.</p></div>
       <div class="step"><span class="num">4</span><h3>Scegli lo spazio di ogni impegno</h3><p>Lavoro, Casa o Personale. Da qui in poi ognuno vede solo quello che gli spetta.</p></div>
@@ -404,9 +404,9 @@
     <div class="final reveal">
       <span class="pill pill-dark" style="color:#fff;background:rgba(255,255,255,.14);border-color:rgba(255,255,255,.25)"><span class="dot"></span>Parliamone</span>
       <h2 id="c-title">Porta casa e lavoro nella stessa agenda, senza mescolarli</h2>
-      <p class="lead">Crea il tuo account, oppure scrivici per attivare Agendly nella tua azienda.</p>
+      <p class="lead">Premi Accedi: una breve presentazione e sei dentro. Oppure scrivici per attivare Agendly nella tua azienda.</p>
       <div class="hero-ctas">
-        <a class="btn btn-light" href="https://agendly-372bf.web.app/registrati">Crea il tuo account <svg aria-hidden="true"><use href="#i-arrow"/></svg></a>
+        <a class="btn btn-light" href="/benvenuto?tour=1">Accedi ad Agendly <svg aria-hidden="true"><use href="#i-arrow"/></svg></a>
       </div>
       <div class="contacts">
         <a class="contact" href="https://wa.me/393755206422?text=Ciao%2C%20vorrei%20informazioni%20su%20Agendly%20per%20la%20mia%20azienda." target="_blank" rel="noopener noreferrer">
@@ -454,15 +454,14 @@
         <ul>
           <li><a href="#faq">Domande frequenti</a></li>
           <li><a href="#contatti">Contatti</a></li>
-          <li><a href="https://agendly-372bf.web.app/accedi">Accedi all’app</a></li>
-          <li><a href="https://agendly-372bf.web.app/registrati">Crea un account</a></li>
+          <li><a href="/benvenuto?tour=1">Accedi all’app</a></li>
         </ul>
       </div>
       <div>
         <h4>Legale</h4>
         <ul>
-          <li><a href="privacy.html">Privacy policy</a></li>
-          <li><a href="cookie.html">Cookie policy</a></li>
+          <li><a href="/privacy.html">Privacy policy</a></li>
+          <li><a href="/cookie.html">Cookie policy</a></li>
         </ul>
       </div>
     </div>
@@ -478,10 +477,10 @@
 
 <div class="cookie" role="dialog" aria-live="polite" aria-label="Informativa cookie">
   <strong>Solo cookie tecnici</strong>
-  Questo sito non usa cookie di profilazione né strumenti di tracciamento. Salviamo solo la tua presa visione di questo avviso. <a href="cookie.html">Cookie policy</a>
+  Questo sito non usa cookie di profilazione né strumenti di tracciamento. Salviamo solo la tua presa visione di questo avviso. <a href="/cookie.html">Cookie policy</a>
   <div class="row"><button class="btn btn-primary btn-sm" type="button" data-cookie-ok>Ho capito</button></div>
 </div>
 
-<script src="assets/site.js" defer></script>
+<script src="/sito/site.js" defer></script>
 </body>
 </html>

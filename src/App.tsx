@@ -44,8 +44,9 @@ function OnboardingGate() {
   const { user, loading } = useAuth();
   const location = useLocation();
   if (loading) return <SplashScreen />;
-  if (user) return <Navigate to="/" replace />;
-  const replay = (location.state as { replay?: boolean } | null)?.replay;
+  if (user) return <Navigate to="/oggi" replace />;
+  // ?tour=1 arriva dal pulsante "Accedi" del sito vetrina: la presentazione si vede sempre prima del login
+  const replay = (location.state as { replay?: boolean } | null)?.replay || new URLSearchParams(location.search).has('tour');
   if (!replay && localStorage.getItem(ONBOARDING_KEY) === '1') return <Navigate to="/accedi" replace />;
   return <OnboardingPage />;
 }
@@ -74,7 +75,8 @@ export default function App() {
                     </RequireAuth>
                   }
                 >
-                  <Route index element={<TodayPage />} />
+                  <Route index element={<Navigate to="/oggi" replace />} />
+                  <Route path="oggi" element={<TodayPage />} />
                   <Route path="agenda" element={<AgendaPage />} />
                   <Route path="nuovo" element={<ItemFormPage />} />
                   <Route path="voce/:id" element={<ItemDetailPage />} />

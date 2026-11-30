@@ -15,7 +15,12 @@ clientsClaim();
 // App shell offline
 cleanupOutdatedCaches();
 precacheAndRoute(self.__WB_MANIFEST);
-registerRoute(new NavigationRoute(createHandlerBoundToURL('/index.html'), { denylist: [/^\/__\//, /^\/api\//] }));
+// La web app vive in /app.html; "/", privacy e cookie sono il sito vetrina e restano pagine a sé.
+registerRoute(
+  new NavigationRoute(createHandlerBoundToURL('/app.html'), {
+    denylist: [/^\/__\//, /^\/api\//, /^\/$/, /^\/index\.html$/, /^\/(privacy|cookie)(\.html)?$/],
+  }),
+);
 registerRoute(
   ({ request }) => request.destination === 'image' || request.destination === 'font',
   new CacheFirst({ cacheName: 'agendly-assets', plugins: [new ExpirationPlugin({ maxEntries: 60, maxAgeSeconds: 60 * 60 * 24 * 30 })] }),
@@ -47,7 +52,7 @@ if (firebaseConfig.apiKey && firebaseConfig.messagingSenderId) {
         tag: d.tag,
         icon: '/icons/icon-192.png',
         badge: '/icons/badge-96.png',
-        data: { url: '/' },
+        data: { url: '/oggi' },
       });
     }
     const urgent = d.urgent === 'true';
@@ -56,7 +61,7 @@ if (firebaseConfig.apiKey && firebaseConfig.messagingSenderId) {
       tag: d.tag,
       icon: '/icons/icon-192.png',
       badge: '/icons/badge-96.png',
-      data: { url: d.itemId ? `/voce/${d.itemId}` : '/' },
+      data: { url: d.itemId ? `/voce/${d.itemId}` : '/oggi' },
       actions: [{ action: 'open', title: 'Apri Agendly' }],
       requireInteraction: urgent,
       vibrate: urgent ? [200, 100, 200, 100, 200] : [100],
@@ -68,7 +73,7 @@ if (firebaseConfig.apiKey && firebaseConfig.messagingSenderId) {
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  const path: string = event.notification.data?.url ?? '/';
+  const path: string = event.notification.data?.url ?? '/oggi';
   const target = new URL(path, self.location.origin).href;
   event.waitUntil(
     (async () => {

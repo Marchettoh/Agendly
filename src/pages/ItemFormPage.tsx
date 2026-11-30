@@ -116,7 +116,7 @@ export default function ItemFormPage() {
     return Number(reminder);
   }, [reminder, custom]);
 
-  if (id && !itemsLoading && !editing) return <Navigate to="/" replace />;
+  if (id && !itemsLoading && !editing) return <Navigate to="/oggi" replace />;
   if (id && !loaded) return <PageLoader />;
   if (editing && !canEditItem(editing, getAgenda(editing.agendaId), user?.uid)) return <Navigate to={`/voce/${editing.id}`} replace />;
 
