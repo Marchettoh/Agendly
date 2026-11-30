@@ -1,11 +1,40 @@
-import { defineConfig } from 'vite';
+import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
 import pkg from './package.json' with { type: 'json' };
 
+/**
+ * "/" è il sito vetrina (public/index.html), la web app è app.html.
+ * In sviluppo le rotte dell'app (/oggi, /accedi, ...) devono servire app.html,
+ * come fanno in produzione le rewrite di Firebase Hosting.
+ */
+const SITE_PAGES = new Set(['/', '/index.html', '/privacy', '/privacy.html', '/cookie', '/cookie.html']);
+function appShellFallback(): Plugin {
+  const rewrite = (req: { url?: string; headers: { accept?: string } }) => {
+    const path = (req.url ?? '/').split('?')[0];
+    const isPage = req.headers.accept?.includes('text/html') && !path.includes('.', path.lastIndexOf('/'));
+    if (SITE_PAGES.has(path)) {
+      if (path === '/privacy' || path === '/cookie') req.url = `${path}.html`;
+      return;
+    }
+    if (isPage) req.url = '/app.html';
+  };
+  return {
+    name: 'agendly-app-shell-fallback',
+    configureServer(server) {
+      server.middlewares.use((req, _res, next) => (rewrite(req), next()));
+    },
+    configurePreviewServer(server) {
+      server.middlewares.use((req, _res, next) => (rewrite(req), next()));
+    },
+  };
+}
+
 export default defineConfig({
+  appType: 'mpa',
   define: { __APP_VERSION__: JSON.stringify(pkg.version) },
   plugins: [
+    appShellFallback(),
     react(),
     VitePWA({
       strategies: 'injectManifest',
@@ -25,7 +54,7 @@ export default defineConfig({
         description: 'La tua giornata, sotto controllo. Agenda personale con promemoria e notifiche urgenti.',
         lang: 'it',
         dir: 'ltr',
-        start_url: '/',
+        start_url: '/oggi',
         scope: '/',
         display: 'standalone',
         orientation: 'portrait',
@@ -43,7 +72,7 @@ export default defineConfig({
         ],
         shortcuts: [
           { name: 'Nuovo impegno', short_name: 'Aggiungi', url: '/nuovo', icons: [{ src: '/icons/icon-192.png', sizes: '192x192' }] },
-          { name: 'Oggi', url: '/', icons: [{ src: '/icons/icon-192.png', sizes: '192x192' }] },
+          { name: 'Oggi', url: '/oggi', icons: [{ src: '/icons/icon-192.png', sizes: '192x192' }] },
         ],
       },
       devOptions: { enabled: false, type: 'module' },
@@ -51,6 +80,7 @@ export default defineConfig({
   ],
   build: {
     rollupOptions: {
+      input: { app: 'app.html' },
       output: {
         manualChunks: {
           firebase: ['firebase/app', 'firebase/auth', 'firebase/firestore', 'firebase/messaging'],

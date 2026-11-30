@@ -38,7 +38,7 @@ export default function JoinAgendaPage() {
     return (
       <>
         <PageHeader title="Invito" back />
-        <EmptyState icon={<Users className="h-8 w-8" />} title="Invito non valido" text="Il link potrebbe essere scaduto. Chiedi un nuovo invito a chi gestisce l’agenda." action={<Link to="/"><Button>Torna a Oggi</Button></Link>} />
+        <EmptyState icon={<Users className="h-8 w-8" />} title="Invito non valido" text="Il link potrebbe essere scaduto. Chiedi un nuovo invito a chi gestisce l’agenda." action={<Link to="/oggi"><Button>Torna a Oggi</Button></Link>} />
       </>
     );
 

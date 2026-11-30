@@ -53,7 +53,7 @@ export default function ItemDetailPage() {
     return (
       <>
         <PageHeader title="Dettaglio" back />
-        <EmptyState icon={<CalendarDays className="h-8 w-8" />} title="Impegno non trovato" text="Potrebbe essere stato eliminato." action={<Link to="/"><Button>Torna a Oggi</Button></Link>} />
+        <EmptyState icon={<CalendarDays className="h-8 w-8" />} title="Impegno non trovato" text="Potrebbe essere stato eliminato." action={<Link to="/oggi"><Button>Torna a Oggi</Button></Link>} />
       </>
     );
 
@@ -81,7 +81,7 @@ export default function ItemDetailPage() {
     try {
       await deleteItem(user.uid, item);
       toast.success('Impegno eliminato');
-      navigate('/', { replace: true });
+      navigate('/oggi', { replace: true });
     } catch (e) {
       toast.error(errorMessage(e));
       setDeleting(false);

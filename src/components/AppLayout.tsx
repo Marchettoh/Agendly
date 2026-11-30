@@ -9,7 +9,7 @@ import { useData } from '../contexts/DataContext';
 type NavItem = { to: string; label: string; icon: typeof Home; end?: boolean; primary?: boolean };
 
 const BASE_NAV: NavItem[] = [
-  { to: '/', label: 'Oggi', icon: Home, end: true },
+  { to: '/oggi', label: 'Oggi', icon: Home, end: true },
   { to: '/agenda', label: 'Agenda', icon: CalendarDays },
   { to: '/nuovo', label: 'Aggiungi', icon: Plus, primary: true },
   { to: '/promemoria', label: 'Promemoria', icon: Bell },

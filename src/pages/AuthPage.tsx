@@ -33,7 +33,7 @@ export default function AuthPage() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState<'form' | 'google' | 'reset' | null>(null);
 
-  const from = (location.state as { from?: string } | null)?.from ?? '/';
+  const from = (location.state as { from?: string } | null)?.from ?? '/oggi';
   if (user) return <Navigate to={from} replace />;
 
   const submit = async (e: FormEvent) => {
