@@ -1,7 +1,7 @@
 <p align="center"><img src="public/logo/agendly-logo.svg" alt="Agendly" width="260"></p>
 <p align="center"><strong>La tua giornata, sotto controllo.</strong></p>
 
-Agendly è una web app PWA mobile-first per gestire l'agenda personale: eventi, attività e promemoria con notifiche push, viste giornaliera/settimanale/mensile, tema chiaro/scuro e funzionamento offline. Interfaccia interamente in italiano.
+Agendly è una web app PWA mobile-first che concilia casa e lavoro in un'unica agenda: eventi, attività e promemoria con notifiche push, viste giornaliera/settimanale/mensile, tema chiaro/scuro e funzionamento offline. Interfaccia interamente in italiano.
 
 ## Stack
 
@@ -62,6 +62,38 @@ users/{uid}/fcmTokens/{token}    token dei dispositivi per le push
 ```
 
 Ogni utente può leggere/scrivere **solo** i documenti sotto `users/{suo uid}`; le regole validano anche tipi e valori dei campi. Le date sono salvate come data+ora locale + fuso, così un evento alle 10:00 resta alle 10:00 anche attraverso il cambio dell'ora legale, e le ricorrenze mantengono l'orario locale.
+
+## Casa e Lavoro (agenda aziendale)
+
+Ogni utente ha un'agenda **Personale** (privata) e può far parte di più spazi condivisi:
+
+| Spazio | Ruoli | Chi vede cosa |
+| --- | --- | --- |
+| **Casa** (`kind: 'casa'`, o campo assente nelle agende già esistenti) | familiare | tutti i familiari vedono e modificano tutti gli impegni di casa |
+| **Lavoro** (`kind: 'lavoro'`) | titolare, dipendente | i **titolari** vedono tutti gli impegni di lavoro dello spazio e li assegnano; un **dipendente** vede solo quelli assegnati a lui e quelli pubblicati *per tutto il team* |
+
+Garanzie di privacy, applicate da `firestore.rules` (non solo dall'interfaccia):
+
+- un titolare non è membro della Casa del dipendente e non può leggere `users/{uid}/items`: non vede mai impegni personali o familiari, neppure come "occupato";
+- i familiari non sono membri dello spazio Lavoro: non ne vedono nulla;
+- un dipendente non legge gli impegni dei colleghi, crea impegni di lavoro solo per sé, non può riassegnarli né renderli visibili al team;
+- solo il fondatore nomina altri titolari; un titolare rimuove dipendenti e rigenera l'invito ma non aggiunge persone senza invito;
+- il tipo di uno spazio (Casa/Lavoro) non può essere cambiato dopo la creazione;
+- i promemoria push degli impegni di lavoro arrivano solo agli assegnatari (o a tutto il team se pubblici).
+
+Campi aggiuntivi:
+
+```
+agendas/{id}
+  kind          'casa' | 'lavoro'
+  admins        string[]   solo Lavoro: titolari (contiene sempre ownerId)
+
+agendas/{id}/items/{itemId}   solo negli spazi Lavoro
+  assignees     string[]   membri a cui è assegnato (almeno uno)
+  visibility    'assegnati' | 'team'
+```
+
+Nell'app: filtro **Tutto / Casa / Lavoro** in Oggi e Agenda, pagina **Team** per i titolari (settimana per dipendente, ritardi, assegnazione), gestione ruoli in *Impostazioni → Casa e Lavoro*. Un dipendente legge lo spazio Lavoro con due query (`assignees array-contains uid` e `visibility == 'team'`), le uniche che le regole gli consentono.
 
 ## Requisiti
 

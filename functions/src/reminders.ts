@@ -22,6 +22,19 @@ interface ItemData {
   endDate?: string | null;
   endTime?: string | null;
   endAt?: Timestamp | null;
+  assignees?: string[];
+  visibility?: 'assegnati' | 'team';
+}
+
+/**
+ * Destinatari di un promemoria in un'agenda condivisa. Casa: tutti i familiari.
+ * Lavoro: solo gli assegnatari ancora membri (o tutto il team se pubblicato per il team);
+ * i titolari non ricevono le notifiche degli impegni assegnati ai dipendenti.
+ */
+export function sharedRecipients(agenda: { kind?: string; members?: string[] }, item: Pick<ItemData, 'assignees' | 'visibility'>): string[] {
+  const members = agenda.members ?? [];
+  if (agenda.kind !== 'lavoro' || item.visibility === 'team') return members;
+  return (item.assignees ?? []).filter((uid) => members.includes(uid));
 }
 
 // Deve restare allineato a src/lib/items.ts e src/lib/time.ts dell'app web.
@@ -110,12 +123,12 @@ async function processOne(db: Firestore, messaging: Messaging, snap: QueryDocume
   const stale = now.getTime() - remindAt.getTime() > 6 * 3_600_000;
   if (item.status === 'completato' || stale) return { sent: 0 };
 
-  // Voci personali: solo il proprietario. Agende condivise: tutti i membri.
+  // Voci personali: solo il proprietario. Agende condivise: vedi sharedRecipients.
   let recipients = [parent.id];
   let agendaName: string | undefined;
   if (parent.parent.id === 'agendas') {
     const agenda = await parent.get();
-    recipients = (agenda.get('members') as string[] | undefined) ?? [];
+    recipients = sharedRecipients({ kind: agenda.get('kind') as string | undefined, members: agenda.get('members') as string[] | undefined }, item);
     agendaName = agenda.get('name') as string | undefined;
   }
 

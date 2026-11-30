@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { AlarmClock, CalendarDays, ChevronDown, ListTodo, User, Users } from 'lucide-react';
+import { AlarmClock, CalendarDays, Check, ChevronDown, Info, ListTodo } from 'lucide-react';
+import { SpaceIcon } from '../components/Spaces';
+import { Toggle } from '../components/ui/Toggle';
+import { canEditItem, isTitolare, isWorkSpace, roleOf, spaceKind, ROLE_LABELS } from '../lib/spaces';
 import clsx from 'clsx';
 import { PageHeader } from '../components/PageHeader';
 import { Button } from '../components/ui/Button';
@@ -12,7 +15,7 @@ import { PageLoader } from '../components/ui/Spinner';
 import { useAuth } from '../contexts/AuthContext';
 import { useData } from '../contexts/DataContext';
 import { useToast } from '../contexts/ToastContext';
-import { createItem, toInput, updateItem } from '../lib/items';
+import { createItem, toInput, updateItem, type WorkFields } from '../lib/items';
 import { errorMessage } from '../lib/errors';
 import {
   CATEGORIES,
@@ -70,7 +73,7 @@ export default function ItemFormPage() {
   const { id } = useParams();
   const [params] = useSearchParams();
   const { user } = useAuth();
-  const { getItem, itemsLoading, timezone, profile, agendas, defaultAgendaId, agendaName } = useData();
+  const { getItem, itemsLoading, timezone, profile, agendas, defaultAgendaId, agendaName, getAgenda, hasWork } = useData();
   const toast = useToast();
   const navigate = useNavigate();
   const editing = id ? getItem(id) : undefined;
@@ -86,6 +89,8 @@ export default function ItemFormPage() {
   const [saving, setSaving] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [loaded, setLoaded] = useState(!id);
+  const [assignees, setAssignees] = useState<string[]>(() => (user ? [user.uid] : []));
+  const [teamVisible, setTeamVisible] = useState(false);
 
   useEffect(() => {
     if (!editing || loaded) return;
@@ -99,9 +104,11 @@ export default function ItemFormPage() {
       setReminder('custom');
       setCustom(splitCustom(input.reminderMinutes));
     }
+    setAssignees(editing.assignees?.length ? editing.assignees : user ? [user.uid] : []);
+    setTeamVisible(editing.visibility === 'team');
     setShowMore(true);
     setLoaded(true);
-  }, [editing, loaded]);
+  }, [editing, loaded, user]);
 
   const reminderMinutes = useMemo(() => {
     if (reminder === 'none') return null;
@@ -111,6 +118,23 @@ export default function ItemFormPage() {
 
   if (id && !itemsLoading && !editing) return <Navigate to="/" replace />;
   if (id && !loaded) return <PageLoader />;
+  if (editing && !canEditItem(editing, getAgenda(editing.agendaId), user?.uid)) return <Navigate to={`/voce/${editing.id}`} replace />;
+
+  const chosenAgendaId = editing ? editing.agendaId : agendas.some((a) => a.id === agendaChoice) ? agendaChoice : null;
+  const chosenAgenda = getAgenda(chosenAgendaId);
+  const isWork = isWorkSpace(chosenAgenda) && !!chosenAgendaId;
+  const amTitolare = isTitolare(chosenAgenda, user?.uid);
+
+  const chooseAgenda = (value: string) => {
+    setAgendaChoice(value);
+    const next = getAgenda(value);
+    if (isWorkSpace(next) && form.category === 'personale') set('category', 'lavoro');
+    if (next && !isWorkSpace(next) && (form.category === 'lavoro' || form.category === 'personale')) set('category', 'famiglia');
+    if (user) setAssignees([user.uid]);
+    setTeamVisible(false);
+  };
+
+  const toggleAssignee = (uid: string) => setAssignees((list) => (list.includes(uid) ? list.filter((x) => x !== uid) : [...list, uid]));
 
   const set = <K extends keyof ItemInput>(key: K, value: ItemInput[K]) => setForm((f) => ({ ...f, [key]: value }));
 
@@ -140,6 +164,7 @@ export default function ItemFormPage() {
       else if (endDate === form.date && hasTime && form.time && form.endTime && form.endTime <= form.time) errs.end = 'L’ora di fine deve essere dopo l’ora di inizio.';
     }
     if (reminder === 'custom' && (!custom.amount || custom.amount <= 0)) errs.reminder = 'Indica un anticipo valido.';
+    if (isWork && amTitolare && !teamVisible && assignees.length === 0) errs.assignees = 'Scegli almeno una persona.';
     setErrors(errs);
     if (Object.keys(errs).length || !user) return;
 
@@ -150,16 +175,23 @@ export default function ItemFormPage() {
       endTime: hasEnd ? form.endTime : null,
       reminderMinutes,
     };
-    const agendaId = agendas.some((a) => a.id === agendaChoice) ? agendaChoice : null;
+    const agendaId = chosenAgendaId;
+    // Solo il titolare decide assegnatari e visibilità; il dipendente crea impegni solo per sé.
+    const members = chosenAgenda?.members ?? [];
+    const work: WorkFields | undefined = !isWork
+      ? undefined
+      : amTitolare
+        ? { assignees: assignees.filter((a) => members.includes(a)).length ? assignees.filter((a) => members.includes(a)) : [user.uid], visibility: teamVisible ? 'team' : 'assegnati' }
+        : { assignees: [user.uid], visibility: 'assegnati' };
     setSaving(true);
     try {
       if (editing) {
-        await updateItem(user.uid, editing, input);
+        await updateItem(user.uid, editing, input, amTitolare ? work : undefined);
         toast.success('Modifiche salvate');
         navigate(`/voce/${editing.id}`, { replace: true });
       } else {
         const authorName = profile?.displayName || user.displayName || user.email || '';
-        const newId = await createItem(user.uid, input, timezone, agendaId ? { id: agendaId, authorName } : undefined);
+        const newId = await createItem(user.uid, input, timezone, agendaId ? { id: agendaId, authorName, work } : undefined);
         toast.success(agendaId ? `Aggiunto in ${agendaName(agendaId)}` : 'Impegno aggiunto', { label: 'Vedi', onClick: () => navigate(`/voce/${newId}`) });
         navigate(-1);
       }
@@ -177,21 +209,73 @@ export default function ItemFormPage() {
         {editing
           ? editing.agendaId && (
               <p className="flex items-center gap-2 text-sm font-medium text-brand">
-                <Users className="h-4 w-4" /> Agenda: {agendaName(editing.agendaId)}
+                <SpaceIcon kind={spaceKind(chosenAgenda)} /> {isWork ? 'Lavoro' : 'Casa'}: {agendaName(editing.agendaId)}
               </p>
             )
           : agendas.length > 0 && (
               <ChipGroup
-                label="Agenda"
-                value={agendas.some((a) => a.id === agendaChoice) ? agendaChoice : 'personal'}
-                onChange={setAgendaChoice}
+                label="Dove"
+                value={chosenAgendaId ?? 'personal'}
+                onChange={chooseAgenda}
                 scroll
                 options={[
-                  { value: 'personal', label: 'Personale', icon: <User className="h-4 w-4" /> },
-                  ...agendas.map((a) => ({ value: a.id, label: a.name, icon: <Users className="h-4 w-4" /> })),
+                  { value: 'personal', label: 'Personale', icon: <SpaceIcon kind="personale" /> },
+                  ...agendas.map((a) => ({ value: a.id, label: a.name, icon: <SpaceIcon kind={spaceKind(a)} /> })),
                 ]}
               />
             )}
+
+        {!editing && agendas.length > 0 && (
+          <p className="-mt-3 flex items-start gap-1.5 text-xs text-slate-500">
+            <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+            {isWork
+              ? amTitolare
+                ? 'Spazio Lavoro: lo vedono le persone a cui lo assegni e i titolari. Mai la famiglia.'
+                : 'Spazio Lavoro: lo vedi tu e i titolari della tua azienda. La tua famiglia no.'
+              : chosenAgendaId
+                ? 'Spazio Casa: lo vedono solo i familiari. Il titolare non lo vede mai.'
+                : 'Personale: lo vedi solo tu.'}
+          </p>
+        )}
+
+        {isWork && amTitolare && chosenAgenda && (
+          <div className="space-y-3 rounded-2xl border border-indigo-100 bg-indigo-50/50 p-4 dark:border-indigo-500/20 dark:bg-indigo-500/5">
+            <label className="flex items-center justify-between gap-3 text-sm text-ink dark:text-slate-200">
+              <span>
+                <span className="block font-medium">Per tutto il team</span>
+                <span className="text-slate-500">Riunioni, chiusure, scadenze comuni: lo vedono tutti i membri</span>
+              </span>
+              <Toggle checked={teamVisible} onChange={setTeamVisible} label="Per tutto il team" />
+            </label>
+            {!teamVisible && (
+              <div className="space-y-1.5">
+                <p className="text-sm font-medium text-slate-700 dark:text-slate-300">Assegna a</p>
+                <div className="flex flex-wrap gap-2" role="group" aria-label="Assegna a">
+                  {chosenAgenda.members.map((m) => {
+                    const on = assignees.includes(m);
+                    return (
+                      <button
+                        key={m}
+                        type="button"
+                        aria-pressed={on}
+                        onClick={() => toggleAssignee(m)}
+                        className={clsx(
+                          'inline-flex h-10 items-center gap-1.5 rounded-full border px-4 text-sm font-medium transition',
+                          on ? 'border-indigo-600 bg-indigo-600 text-white' : 'border-slate-200 bg-white text-slate-600 dark:border-night-border dark:bg-night-card dark:text-slate-300',
+                        )}
+                      >
+                        {on && <Check className="h-4 w-4" />}
+                        {m === user?.uid ? 'Io' : (chosenAgenda.memberNames[m] ?? 'Membro')}
+                        <span className={clsx('text-xs', on ? 'text-indigo-100' : 'text-slate-400')}>{ROLE_LABELS[roleOf(chosenAgenda, m)]}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+                {errors.assignees && <p className="text-sm text-urgent">{errors.assignees}</p>}
+              </div>
+            )}
+          </div>
+        )}
 
         <ChipGroup label="Tipo" value={form.type} options={TYPE_OPTIONS} onChange={changeType} />
 
@@ -322,6 +406,11 @@ export default function ItemFormPage() {
               onChange={(c) => set('category', c)}
               options={CATEGORIES.map((c) => ({ value: c, label: CATEGORY_LABELS[c], icon: <CategoryIcon category={c} /> }))}
             />
+            {!chosenAgendaId && hasWork && form.category === 'lavoro' && (
+              <p className="-mt-3 text-xs text-slate-500">
+                Questo impegno resta privato. Per farlo vedere al titolare salvalo nello spazio Lavoro della tua azienda.
+              </p>
+            )}
             <Textarea label="Descrizione (facoltativa)" value={form.description} onChange={(e) => set('description', e.target.value)} placeholder="Note, indirizzo, dettagli…" maxLength={2000} />
             <div className="grid grid-cols-2 gap-3">
               <Select label="Ripetizione" value={form.recurrence} onChange={(e) => set('recurrence', e.target.value as ItemInput['recurrence'])}>

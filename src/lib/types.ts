@@ -5,6 +5,12 @@ export type Category = 'lavoro' | 'personale' | 'famiglia' | 'acquisti' | 'salut
 export type Priority = 'bassa' | 'media' | 'alta' | 'urgente';
 export type Status = 'da_fare' | 'in_corso' | 'completato' | 'rinviato';
 export type Recurrence = 'none' | 'daily' | 'weekly' | 'monthly';
+/** Tipo di agenda condivisa: Casa (famiglia) o Lavoro (azienda). */
+export type SpaceKind = 'casa' | 'lavoro';
+export type WorkVisibility = 'assegnati' | 'team';
+/** Contesto di un impegno nella vista unificata. */
+export type Scope = 'tutto' | 'casa' | 'lavoro';
+export type MemberRole = 'titolare' | 'dipendente' | 'familiare';
 
 /** Documento Firestore: users/{uid}/items/{itemId} */
 export interface ItemDoc {
@@ -36,6 +42,10 @@ export interface ItemDoc {
   /** Solo nelle agende condivise: chi ha creato la voce */
   createdBy?: string;
   createdByName?: string;
+  /** Solo negli spazi Lavoro: dipendenti a cui è assegnato l'impegno */
+  assignees?: string[];
+  /** Solo negli spazi Lavoro: 'assegnati' = solo assegnatari e titolari, 'team' = tutta l'azienda */
+  visibility?: WorkVisibility;
   completedAt: Timestamp | null;
   createdAt: Timestamp;
   updatedAt: Timestamp;
@@ -97,8 +107,12 @@ export interface UserProfile {
 export interface Agenda {
   id: string;
   name: string;
+  /** Assente nelle agende create prima degli spazi Lavoro: vale 'casa' */
+  kind?: SpaceKind;
   ownerId: string;
   members: string[];
+  /** Solo spazi Lavoro: titolari (il fondatore è sempre incluso) */
+  admins?: string[];
   memberNames: Record<string, string>;
   inviteCode: string;
   /** Scrittura locale non ancora confermata dal server */

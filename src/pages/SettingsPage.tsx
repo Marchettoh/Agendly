@@ -83,11 +83,11 @@ export default function SettingsPage() {
         <Input label="Email" value={user?.email ?? ''} readOnly disabled />
       </Card>
 
-      <SectionTitle icon={<Users className="h-4 w-4" />}>Agende condivise</SectionTitle>
+      <SectionTitle icon={<Users className="h-4 w-4" />}>Casa e Lavoro</SectionTitle>
       <Link to="/agende">
         <Card className="flex items-center gap-3 p-5 transition hover:border-brand/30">
           <div className="flex-1">
-            <p className="font-medium text-ink dark:text-slate-100">{agendas.length ? `${agendas.length} ${agendas.length === 1 ? 'agenda condivisa' : 'agende condivise'}` : 'Condividi con la famiglia'}</p>
+            <p className="font-medium text-ink dark:text-slate-100">{agendas.length ? `${agendas.length} ${agendas.length === 1 ? 'spazio condiviso' : 'spazi condivisi'}` : 'Condividi con la famiglia o la tua azienda'}</p>
             <p className="text-sm text-slate-500">Nuovi impegni in: {agendaName(defaultAgendaId) ?? 'Personale'}</p>
           </div>
           <ChevronRight className="h-5 w-5 text-slate-400" />

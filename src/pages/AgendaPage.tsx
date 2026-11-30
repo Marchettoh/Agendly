@@ -5,6 +5,7 @@ import clsx from 'clsx';
 import { PageHeader } from '../components/PageHeader';
 import { ItemCard } from '../components/ItemCard';
 import { MoveSheet } from '../components/MoveSheet';
+import { ScopeSwitch } from '../components/Spaces';
 import { Segmented } from '../components/ui/Chips';
 import { EmptyState } from '../components/ui/EmptyState';
 import { PageLoader } from '../components/ui/Spinner';
@@ -20,7 +21,7 @@ type View = 'settimana' | 'mese';
 const WEEKDAYS = ['L', 'M', 'M', 'G', 'V', 'S', 'D'];
 
 export default function AgendaPage() {
-  const { items, itemsLoading, timezone } = useData();
+  const { scopedItems: items, itemsLoading, timezone } = useData();
   const { toggle, move, busyId } = useItemActions();
   const [moving, setMoving] = useState<Item | null>(null);
   const [params, setParams] = useSearchParams();
@@ -65,6 +66,7 @@ export default function AgendaPage() {
     <>
       <PageHeader title="Agenda" subtitle={title} />
       <div className="mb-4 space-y-3">
+        <ScopeSwitch />
         <Segmented
           ariaLabel="Vista agenda"
           value={view}
