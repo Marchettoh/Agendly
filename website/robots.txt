@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://agendly.framelabweb.it/sitemap.xml
