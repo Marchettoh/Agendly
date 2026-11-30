@@ -1,11 +1,14 @@
 import { Link } from 'react-router-dom';
-import { Bell, CalendarClock, Check, Repeat, Users } from 'lucide-react';
+import { Bell, CalendarClock, Check, Repeat, UserRound } from 'lucide-react';
 import clsx from 'clsx';
 import { PRIORITY_STYLES, PriorityBadge } from './ui/Badges';
 import { CategoryIcon } from './CategoryIcon';
 import { CATEGORY_LABELS, TYPE_LABELS } from '../lib/labels';
 import { isOverdue, occurrenceEnd } from '../lib/selectors';
 import { useData } from '../contexts/DataContext';
+import { useAuth } from '../contexts/AuthContext';
+import { SpaceBadge } from './Spaces';
+import { assigneeNames, canEditItem, isTitolare, spaceKind } from '../lib/spaces';
 import { formatInTz, relativeDayLabel } from '../lib/time';
 import type { Occurrence } from '../lib/types';
 
@@ -22,10 +25,16 @@ export function ItemCard({ occurrence, timezone, onToggle, onMove, showDate, bus
   const { item, date, isRecurringInstance } = occurrence;
   const done = item.status === 'completato';
   const overdue = !isRecurringInstance && isOverdue(item, timezone);
-  const canToggle = item.type !== 'evento' || item.status !== 'completato';
+  const { agendaName, getAgenda } = useData();
+  const { user } = useAuth();
+  const agenda = getAgenda(item.agendaId);
+  const editable = canEditItem(item, agenda, user?.uid);
+  const canToggle = editable && (item.type !== 'evento' || item.status !== 'completato');
   const toggleable = !isRecurringInstance && onToggle;
-  const { agendaName } = useData();
   const sharedName = agendaName(item.agendaId);
+  // Il titolare vede a chi è assegnato; il dipendente lo vede solo se l'impegno è condiviso con altri.
+  const names = assigneeNames(item, agenda, user?.uid);
+  const showAssignees = item.visibility === 'team' ? false : isTitolare(agenda, user?.uid) ? names.length > 0 : names.length > 1;
   const end = occurrenceEnd(occurrence);
   const start = item.time ? formatInTz(occurrence.startAt, timezone, 'HH:mm') : null;
   const sameDayEnd = end && !item.endDate && item.endTime ? formatInTz(end, timezone, 'HH:mm') : null;
@@ -63,10 +72,11 @@ export function ItemCard({ occurrence, timezone, onToggle, onMove, showDate, bus
           )}
         </div>
         <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500 dark:text-slate-400">
-          {sharedName && (
-            <span className="inline-flex items-center gap-1 rounded-full bg-brand-light px-2 py-0.5 font-semibold text-brand dark:bg-blue-500/15 dark:text-blue-300">
-              <Users className="h-3 w-3" />
-              {sharedName}
+          {sharedName && <SpaceBadge kind={spaceKind(agenda)} label={item.visibility === 'team' ? `${sharedName} · team` : sharedName} />}
+          {showAssignees && (
+            <span className="inline-flex items-center gap-1 font-medium text-slate-600 dark:text-slate-300">
+              <UserRound className="h-3.5 w-3.5" />
+              {names.join(', ')}
             </span>
           )}
           {item.priority !== 'bassa' && item.priority !== 'media' ? <PriorityBadge priority={item.priority} /> : null}
@@ -82,7 +92,7 @@ export function ItemCard({ occurrence, timezone, onToggle, onMove, showDate, bus
           {item.recurrence !== 'none' && <Repeat className="h-3.5 w-3.5" aria-label="Ricorrente" />}
         </div>
       </Link>
-      {onMove && !done && !isRecurringInstance && item.type !== 'evento' && (
+      {onMove && editable && !done && !isRecurringInstance && item.type !== 'evento' && (
         <button
           type="button"
           onClick={onMove}

@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { Bell, CalendarClock, CalendarDays, Check, Clock, Pencil, Repeat, RotateCcw, Tag, Trash2, Users } from 'lucide-react';
+import { Bell, CalendarClock, CalendarDays, Check, Clock, Eye, Lock, Pencil, Repeat, RotateCcw, Tag, Trash2, UserRound } from 'lucide-react';
+import { SpaceIcon } from '../components/Spaces';
+import { assigneeNames, canDeleteItem, canEditItem, spaceKind } from '../lib/spaces';
 import { PageHeader } from '../components/PageHeader';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
@@ -37,7 +39,7 @@ function Row({ icon, label, children }: { icon: ReactNode; label: string; childr
 export default function ItemDetailPage() {
   const { id = '' } = useParams();
   const { user } = useAuth();
-  const { getItem, itemsLoading, timezone, agendaName } = useData();
+  const { getItem, itemsLoading, timezone, agendaName, getAgenda } = useData();
   const toast = useToast();
   const navigate = useNavigate();
   const { toggle, move, busyId } = useItemActions();
@@ -57,6 +59,11 @@ export default function ItemDetailPage() {
 
   const done = item.status === 'completato';
   const overdue = isOverdue(item, timezone);
+  const agenda = getAgenda(item.agendaId);
+  const kind = item.agendaId ? spaceKind(agenda) : null;
+  const editable = canEditItem(item, agenda, user?.uid);
+  const deletable = canDeleteItem(item, agenda, user?.uid);
+  const names = assigneeNames(item, agenda, user?.uid);
 
   const changeStatus = async (s: Status) => {
     if (!user) return;
@@ -87,9 +94,11 @@ export default function ItemDetailPage() {
         title={TYPE_LABELS[item.type]}
         back
         actions={
-          <Link to={`/voce/${item.id}/modifica`} aria-label="Modifica" className="rounded-full p-2 text-brand hover:bg-brand-light dark:hover:bg-blue-500/10">
-            <Pencil className="h-5 w-5" />
-          </Link>
+          editable ? (
+            <Link to={`/voce/${item.id}/modifica`} aria-label="Modifica" className="rounded-full p-2 text-brand hover:bg-brand-light dark:hover:bg-blue-500/10">
+              <Pencil className="h-5 w-5" />
+            </Link>
+          ) : undefined
         }
       />
 
@@ -119,10 +128,23 @@ export default function ItemDetailPage() {
               {capitalize(formatInTz(item.endAt, timezone, item.endTime ? (item.endDate ? "EEEE d MMMM 'alle' HH:mm" : 'HH:mm') : 'EEEE d MMMM yyyy'))}
             </Row>
           )}
-          <Row icon={<Users className="h-5 w-5" />} label="Agenda">
+          <Row icon={<SpaceIcon kind={kind ?? 'personale'} className="h-5 w-5" />} label={kind === 'lavoro' ? 'Spazio Lavoro' : kind === 'casa' ? 'Spazio Casa' : 'Agenda'}>
             {agendaName(item.agendaId) ?? 'Personale'}
             {item.createdByName && <span className="block text-sm text-slate-500">Aggiunto da {item.createdByName}</span>}
+            {!kind && <span className="block text-sm text-slate-500">Privato: lo vedi solo tu.</span>}
           </Row>
+          {kind === 'lavoro' && (
+            <>
+              {item.visibility !== 'team' && names.length > 0 && (
+                <Row icon={<UserRound className="h-5 w-5" />} label="Assegnato a">
+                  {names.join(', ')}
+                </Row>
+              )}
+              <Row icon={item.visibility === 'team' ? <Eye className="h-5 w-5" /> : <Lock className="h-5 w-5" />} label="Chi lo vede">
+                {item.visibility === 'team' ? 'Tutto il team' : 'Gli assegnatari e i titolari'}
+              </Row>
+            </>
+          )}
           <Row icon={<CategoryIcon category={item.category} className="h-5 w-5" />} label="Categoria">
             {CATEGORY_LABELS[item.category]}
           </Row>
@@ -139,8 +161,8 @@ export default function ItemDetailPage() {
                 <button
                   key={s}
                   onClick={() => changeStatus(s)}
-                  disabled={s === item.status}
-                  className={`h-9 rounded-full border px-3 text-sm font-medium transition ${s === item.status ? 'border-brand bg-brand text-white' : 'border-slate-200 text-slate-600 hover:border-brand dark:border-night-border dark:text-slate-300'}`}
+                  disabled={s === item.status || !editable}
+                  className={`h-9 rounded-full border px-3 text-sm font-medium transition ${!editable && s !== item.status ? 'opacity-50' : ''} ${s === item.status ? 'border-brand bg-brand text-white' : 'border-slate-200 text-slate-600 hover:border-brand dark:border-night-border dark:text-slate-300'}`}
                 >
                   {STATUS_LABELS[s]}
                 </button>
@@ -150,6 +172,13 @@ export default function ItemDetailPage() {
         </div>
       </Card>
 
+      {!editable && (
+        <p className="mb-4 rounded-2xl bg-slate-100 px-4 py-3 text-sm text-slate-600 dark:bg-white/5 dark:text-slate-300">
+          Questo impegno è gestito dal titolare: puoi consultarlo ma non modificarlo.
+        </p>
+      )}
+
+      {editable && (
       <div className="grid gap-2 sm:grid-cols-2">
         <Button size="lg" variant={done ? 'outline' : 'success'} icon={done ? <RotateCcw className="h-5 w-5" /> : <Check className="h-5 w-5" />} loading={busyId === item.id} onClick={() => toggle(item)}>
           {done ? 'Segna come da fare' : item.recurrence !== 'none' ? 'Completa questa occorrenza' : 'Completa'}
@@ -157,10 +186,13 @@ export default function ItemDetailPage() {
         <Button size="lg" variant="secondary" icon={<CalendarClock className="h-5 w-5" />} onClick={() => setMoving(true)}>
           Sposta data
         </Button>
-        <Button size="lg" variant="ghost" className="text-urgent hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-500/10 sm:col-span-2" icon={<Trash2 className="h-5 w-5" />} onClick={() => setConfirmDelete(true)}>
-          Elimina
-        </Button>
+        {deletable && (
+          <Button size="lg" variant="ghost" className="text-urgent hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-500/10 sm:col-span-2" icon={<Trash2 className="h-5 w-5" />} onClick={() => setConfirmDelete(true)}>
+            Elimina
+          </Button>
+        )}
       </div>
+      )}
 
       <MoveSheet item={moving ? item : null} timezone={timezone} onClose={() => setMoving(false)} onMove={move} />
       <Sheet open={confirmDelete} onClose={() => setConfirmDelete(false)} title="Eliminare questo impegno?">

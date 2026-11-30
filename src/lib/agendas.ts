@@ -14,7 +14,8 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 import { getFirebase } from './firebase';
-import type { Agenda } from './types';
+import type { Agenda, SpaceKind } from './types';
+import { isWorkSpace } from './spaces';
 
 const db = () => getFirebase().db;
 const agendaRef = (id: string) => doc(db(), 'agendas', id);
@@ -24,7 +25,11 @@ export interface InviteInfo {
   agendaId: string;
   name: string;
   ownerName: string;
+  /** Assente negli inviti creati prima degli spazi Lavoro: vale 'casa' */
+  kind?: SpaceKind;
 }
+
+const inviteData = (agendaId: string, name: string, ownerName: string, kind: SpaceKind) => ({ agendaId, name, ownerName, kind });
 
 function newInviteCode(): string {
   return Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
@@ -47,20 +52,22 @@ export function subscribeAgendas(uid: string, onData: (agendas: Agenda[]) => voi
   );
 }
 
-export async function createAgenda(uid: string, ownerName: string, name: string): Promise<string> {
+export async function createAgenda(uid: string, ownerName: string, name: string, kind: SpaceKind = 'casa'): Promise<string> {
   const ref = doc(collection(db(), 'agendas'));
   const code = newInviteCode();
   const batch = writeBatch(db());
   batch.set(ref, {
     name: name.trim(),
+    kind,
     ownerId: uid,
     members: [uid],
+    ...(kind === 'lavoro' ? { admins: [uid] } : {}),
     memberNames: { [uid]: ownerName },
     inviteCode: code,
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
   });
-  batch.set(inviteRef(code), { agendaId: ref.id, name: name.trim(), ownerName });
+  batch.set(inviteRef(code), inviteData(ref.id, name.trim(), ownerName, kind));
   await batch.commit();
   return ref.id;
 }
@@ -79,11 +86,25 @@ export async function joinAgenda(uid: string, displayName: string, code: string,
   });
 }
 
-/** Un membro esce dall'agenda, oppure il proprietario rimuove un membro. */
-export async function removeMember(agendaId: string, memberUid: string): Promise<void> {
-  await updateDoc(agendaRef(agendaId), {
+/**
+ * Un membro esce dall'agenda, oppure chi la gestisce rimuove un membro.
+ * Negli spazi Lavoro chi esce viene tolto anche dai titolari.
+ */
+export async function removeMember(agenda: Agenda, memberUid: string): Promise<void> {
+  const wasAdmin = (agenda.admins ?? []).includes(memberUid);
+  await updateDoc(agendaRef(agenda.id), {
     members: arrayRemove(memberUid),
+    ...(wasAdmin ? { admins: arrayRemove(memberUid) } : {}),
     [`memberNames.${memberUid}`]: deleteField(),
+    updatedAt: serverTimestamp(),
+  });
+}
+
+/** Solo il fondatore di uno spazio Lavoro promuove o declassa i titolari. */
+export async function setTitolare(agenda: Agenda, memberUid: string, value: boolean): Promise<void> {
+  if (!isWorkSpace(agenda) || memberUid === agenda.ownerId) return;
+  await updateDoc(agendaRef(agenda.id), {
+    admins: value ? arrayUnion(memberUid) : arrayRemove(memberUid),
     updatedAt: serverTimestamp(),
   });
 }
@@ -91,7 +112,7 @@ export async function removeMember(agendaId: string, memberUid: string): Promise
 export async function renameAgenda(agenda: Agenda, ownerName: string, name: string): Promise<void> {
   const batch = writeBatch(db());
   batch.update(agendaRef(agenda.id), { name: name.trim(), updatedAt: serverTimestamp() });
-  batch.set(inviteRef(agenda.inviteCode), { agendaId: agenda.id, name: name.trim(), ownerName });
+  batch.set(inviteRef(agenda.inviteCode), inviteData(agenda.id, name.trim(), ownerName, agenda.kind ?? 'casa'));
   await batch.commit();
 }
 
@@ -101,7 +122,7 @@ export async function regenerateInvite(agenda: Agenda, ownerName: string): Promi
   const batch = writeBatch(db());
   batch.delete(inviteRef(agenda.inviteCode));
   batch.update(agendaRef(agenda.id), { inviteCode: code, updatedAt: serverTimestamp() });
-  batch.set(inviteRef(code), { agendaId: agenda.id, name: agenda.name, ownerName });
+  batch.set(inviteRef(code), inviteData(agenda.id, agenda.name, ownerName, agenda.kind ?? 'casa'));
   await batch.commit();
 }
 

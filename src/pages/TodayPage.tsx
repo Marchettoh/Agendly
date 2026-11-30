@@ -1,10 +1,11 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { AlarmClock, BellOff, CalendarDays, CalendarPlus, ListTodo, Plus } from 'lucide-react';
+import { AlarmClock, BellOff, Briefcase, CalendarDays, CalendarPlus, ChevronRight, ListTodo, Plus } from 'lucide-react';
 import { PageHeader } from '../components/PageHeader';
 import { ItemCard } from '../components/ItemCard';
 import { UrgentBanner } from '../components/UrgentBanner';
 import { MoveSheet } from '../components/MoveSheet';
+import { ScopeSwitch } from '../components/Spaces';
 import { EmptyState } from '../components/ui/EmptyState';
 import { PageLoader } from '../components/ui/Spinner';
 import { Button } from '../components/ui/Button';
@@ -12,8 +13,8 @@ import { useData } from '../contexts/DataContext';
 import { useItemActions } from '../hooks/useItemActions';
 import { useNow } from '../hooks/useNow';
 import { usePushState } from '../hooks/usePushState';
-import { imminentUrgent, todaySummary } from '../lib/selectors';
-import { formatInTz } from '../lib/time';
+import { expandOccurrences, imminentUrgent, todaySummary } from '../lib/selectors';
+import { formatInTz, todayKey } from '../lib/time';
 import type { Item, Occurrence } from '../lib/types';
 import type { ReactNode } from 'react';
 
@@ -36,13 +37,13 @@ function greeting(hour: number) {
 }
 
 export default function TodayPage() {
-  const { items, itemsLoading, profile, timezone, error } = useData();
+  const { items, scopedItems, scope, itemsLoading, profile, timezone, error, managedWork, teamItems } = useData();
   const now = useNow();
   const { toggle, move, busyId } = useItemActions();
   const [moving, setMoving] = useState<Item | null>(null);
   const push = usePushState();
 
-  const summary = useMemo(() => todaySummary(items, timezone, now), [items, timezone, now]);
+  const summary = useMemo(() => todaySummary(scopedItems, timezone, now), [scopedItems, timezone, now]);
   const urgent = useMemo(() => imminentUrgent(items, timezone, now), [items, timezone, now]);
   const hour = Number(formatInTz(now, timezone, 'H'));
   const name = profile?.displayName?.split(' ')[0];
@@ -54,14 +55,31 @@ export default function TodayPage() {
     ));
 
   const nothing = summary.totalToday === 0 && summary.overdue.length === 0;
+  const teamToday = useMemo(() => {
+    const t = todayKey(timezone);
+    return expandOccurrences(Object.values(teamItems).flat(), t, t).length;
+  }, [teamItems, timezone]);
 
   return (
     <>
       <PageHeader title={`${greeting(hour)}${name ? `, ${name}` : ''}`} subtitle={formatInTz(now, timezone, 'EEEE d MMMM')} />
 
+      <ScopeSwitch className="mb-4" />
+
       {error && <p className="mb-4 rounded-xl bg-red-50 px-4 py-3 text-sm text-urgent dark:bg-red-500/10">{error}</p>}
 
       <UrgentBanner items={urgent} timezone={timezone} now={now} />
+
+      {managedWork.length > 0 && scope !== 'casa' && (
+        <Link to="/team" className="mb-5 flex items-center gap-3 rounded-2xl border border-indigo-100 bg-indigo-50 p-4 text-sm text-indigo-900 dark:border-indigo-500/30 dark:bg-indigo-500/10 dark:text-indigo-200">
+          <Briefcase className="h-5 w-5 shrink-0 text-indigo-600 dark:text-indigo-300" />
+          <span className="flex-1">
+            <span className="block font-semibold">Team · {managedWork.map((a) => a.name).join(', ')}</span>
+            {teamToday === 0 ? 'Nessun impegno di lavoro oggi' : `${teamToday} ${teamToday === 1 ? 'impegno di lavoro' : 'impegni di lavoro'} oggi nel team`}
+          </span>
+          <ChevronRight className="h-5 w-5 text-indigo-400" />
+        </Link>
+      )}
 
       {push === 'default' && (
         <Link to="/notifiche" className="mb-5 flex items-center gap-3 rounded-2xl border border-brand/20 bg-brand-light p-4 text-sm text-brand-dark dark:border-blue-500/30 dark:bg-blue-500/10 dark:text-blue-200">
@@ -76,7 +94,7 @@ export default function TodayPage() {
       ) : nothing ? (
         <EmptyState
           icon={<CalendarPlus className="h-8 w-8" />}
-          title="Nessun impegno per oggi"
+          title={scope === 'tutto' ? 'Nessun impegno per oggi' : `Nessun impegno di ${scope} per oggi`}
           text="Aggiungine uno in 10 secondi."
           action={
             <Link to="/nuovo">
