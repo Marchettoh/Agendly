@@ -110,4 +110,136 @@ describe('Firestore rules', () => {
     await assertSucceeds(updateDoc(doc(bob, 'agendas/fam'), { members: arrayRemove('bob'), 'memberNames.bob': deleteField() }));
     await assertFails(getDoc(doc(bob, 'agendas/fam/items/1')));
   });
+
+  describe('spazi Casa e Lavoro: privacy tra titolari, dipendenti e familiari', () => {
+    // tito: titolare di Rossi Srl. dino e dora: dipendenti. fede: familiare di dino.
+    const work = { name: 'Rossi Srl', kind: 'lavoro', ownerId: 'tito', members: ['tito', 'dino', 'dora'], admins: ['tito'], memberNames: { tito: 'Tito', dino: 'Dino', dora: 'Dora' }, inviteCode: 'w'.repeat(32) };
+    const home = { name: 'Casa Dino', kind: 'casa', ownerId: 'dino', members: ['dino', 'fede'], memberNames: { dino: 'Dino', fede: 'Fede' }, inviteCode: 'h'.repeat(32) };
+    const wItem = (over: Record<string, unknown> = {}) => item({ createdBy: 'tito', assignees: ['dino'], visibility: 'assegnati', ...over });
+
+    beforeEach(async () => {
+      await env.withSecurityRulesDisabled(async (ctx) => {
+        const db = ctx.firestore();
+        await setDoc(doc(db, 'agendas/srl'), work);
+        await setDoc(doc(db, 'agendas/casa'), home);
+        await setDoc(doc(db, 'agendas/srl/items/dino1'), wItem());
+        await setDoc(doc(db, 'agendas/srl/items/dora1'), wItem({ assignees: ['dora'] }));
+        await setDoc(doc(db, 'agendas/srl/items/team1'), wItem({ assignees: ['tito'], visibility: 'team' }));
+        await setDoc(doc(db, 'agendas/casa/items/cena'), item({ category: 'famiglia', createdBy: 'fede' }));
+        await setDoc(doc(db, 'users/dino/items/medico'), item({ category: 'salute' }));
+      });
+    });
+
+    const as = (uid: string) => env.authenticatedContext(uid).firestore();
+
+    it('il titolare legge tutti gli impegni di lavoro dei dipendenti', async () => {
+      const tito = as('tito');
+      await assertSucceeds(getDocs(collection(tito, 'agendas/srl/items')));
+      await assertSucceeds(getDoc(doc(tito, 'agendas/srl/items/dino1')));
+      await assertSucceeds(getDoc(doc(tito, 'agendas/srl/items/dora1')));
+    });
+
+    it('il titolare non vede mai gli impegni di casa o personali dei dipendenti', async () => {
+      const tito = as('tito');
+      await assertFails(getDoc(doc(tito, 'agendas/casa')));
+      await assertFails(getDoc(doc(tito, 'agendas/casa/items/cena')));
+      await assertFails(getDocs(collection(tito, 'agendas/casa/items')));
+      await assertFails(getDoc(doc(tito, 'users/dino/items/medico')));
+      await assertFails(getDocs(collection(tito, 'users/dino/items')));
+    });
+
+    it('i familiari vedono solo la casa, mai lo spazio Lavoro', async () => {
+      const fede = as('fede');
+      await assertSucceeds(getDocs(collection(fede, 'agendas/casa/items')));
+      await assertFails(getDoc(doc(fede, 'agendas/srl')));
+      await assertFails(getDoc(doc(fede, 'agendas/srl/items/dino1')));
+      await assertFails(getDocs(collection(fede, 'agendas/srl/items')));
+      await assertFails(getDocs(query(collection(fede, 'agendas/srl/items'), where('visibility', '==', 'team'))));
+    });
+
+    it('il dipendente vede i propri impegni e quelli del team, non quelli dei colleghi', async () => {
+      const dino = as('dino');
+      await assertSucceeds(getDoc(doc(dino, 'agendas/srl/items/dino1')));
+      await assertSucceeds(getDoc(doc(dino, 'agendas/srl/items/team1')));
+      await assertFails(getDoc(doc(dino, 'agendas/srl/items/dora1')));
+      await assertFails(getDocs(collection(dino, 'agendas/srl/items')));
+      await assertSucceeds(getDocs(query(collection(dino, 'agendas/srl/items'), where('assignees', 'array-contains', 'dino'))));
+      await assertSucceeds(getDocs(query(collection(dino, 'agendas/srl/items'), where('visibility', '==', 'team'))));
+      await assertFails(getDocs(query(collection(dino, 'agendas/srl/items'), where('assignees', 'array-contains', 'dora'))));
+    });
+
+    it('il dipendente crea impegni di lavoro solo per sé; il titolare li assegna a chiunque nel team', async () => {
+      const dino = as('dino');
+      await assertSucceeds(setDoc(doc(dino, 'agendas/srl/items/n1'), wItem({ createdBy: 'dino' })));
+      await assertFails(setDoc(doc(dino, 'agendas/srl/items/n2'), wItem({ createdBy: 'dino', assignees: ['dora'] })));
+      await assertFails(setDoc(doc(dino, 'agendas/srl/items/n3'), wItem({ createdBy: 'dino', visibility: 'team' })));
+      await assertFails(setDoc(doc(dino, 'agendas/srl/items/n4'), item({ createdBy: 'dino' })));
+      const tito = as('tito');
+      await assertSucceeds(setDoc(doc(tito, 'agendas/srl/items/n5'), wItem({ assignees: ['dino', 'dora'] })));
+      await assertSucceeds(setDoc(doc(tito, 'agendas/srl/items/n6'), wItem({ visibility: 'team' })));
+      await assertFails(setDoc(doc(tito, 'agendas/srl/items/n7'), wItem({ assignees: ['fede'] })));
+      await assertFails(setDoc(doc(tito, 'agendas/srl/items/n8'), wItem({ assignees: [] })));
+    });
+
+    it('le agende di casa non accettano campi di lavoro, quelle personali nemmeno', async () => {
+      await assertFails(setDoc(doc(as('fede'), 'agendas/casa/items/x'), item({ createdBy: 'fede', assignees: ['fede'], visibility: 'assegnati' })));
+      await assertFails(setDoc(doc(as('dino'), 'users/dino/items/x'), item({ assignees: ['tito'], visibility: 'team' })));
+    });
+
+    it('il dipendente modifica i propri impegni ma non li riassegna, né tocca quelli del team o dei colleghi', async () => {
+      const dino = as('dino');
+      await assertSucceeds(updateDoc(doc(dino, 'agendas/srl/items/dino1'), { status: 'completato' }));
+      await assertFails(updateDoc(doc(dino, 'agendas/srl/items/dino1'), { assignees: ['dora'] }));
+      await assertFails(updateDoc(doc(dino, 'agendas/srl/items/dino1'), { visibility: 'team' }));
+      await assertFails(updateDoc(doc(dino, 'agendas/srl/items/team1'), { title: 'Annullata' }));
+      await assertFails(updateDoc(doc(dino, 'agendas/srl/items/dora1'), { status: 'completato' }));
+      await assertFails(deleteDoc(doc(dino, 'agendas/srl/items/dino1')));
+      await assertSucceeds(updateDoc(doc(as('tito'), 'agendas/srl/items/dino1'), { assignees: ['dora'] }));
+      await assertSucceeds(deleteDoc(doc(as('tito'), 'agendas/srl/items/dora1')));
+    });
+
+    it('ruoli: solo il fondatore nomina i titolari; un titolare rimuove dipendenti ma non ne aggiunge', async () => {
+      await assertFails(updateDoc(doc(as('dino'), 'agendas/srl'), { admins: arrayUnion('dino') }));
+      await assertSucceeds(updateDoc(doc(as('tito'), 'agendas/srl'), { admins: arrayUnion('dora') }));
+      const dora = as('dora');
+      await assertSucceeds(getDocs(collection(dora, 'agendas/srl/items')));
+      await assertFails(updateDoc(doc(dora, 'agendas/srl'), { admins: arrayRemove('tito') }));
+      await assertFails(updateDoc(doc(dora, 'agendas/srl'), { members: arrayUnion('fede'), 'memberNames.fede': 'Fede' }));
+      await assertSucceeds(updateDoc(doc(dora, 'agendas/srl'), { members: arrayRemove('dino'), 'memberNames.dino': deleteField() }));
+      await assertFails(getDoc(doc(as('dino'), 'agendas/srl/items/dino1')));
+      // Un titolare non può diventare membro della casa di un dipendente senza invito.
+      await assertFails(updateDoc(doc(dora, 'agendas/casa'), { members: arrayUnion('dora'), 'memberNames.dora': 'Dora', joinCode: 'x'.repeat(32) }));
+    });
+
+    it('il tipo di agenda non si può cambiare e lo spazio Lavoro richiede il fondatore tra i titolari', async () => {
+      await assertFails(updateDoc(doc(as('dino'), 'agendas/casa'), { kind: 'lavoro', admins: ['dino'] }));
+      await assertFails(updateDoc(doc(as('tito'), 'agendas/srl'), { kind: 'casa' }));
+      await assertFails(updateDoc(doc(as('tito'), 'agendas/srl'), { admins: ['dino'] }));
+      await assertFails(setDoc(doc(as('tito'), 'agendas/srl2'), { ...work, members: ['tito'], admins: ['tito', 'dino'] }));
+      await assertSucceeds(setDoc(doc(as('tito'), 'agendas/srl3'), { ...work, members: ['tito'], admins: ['tito'], memberNames: { tito: 'Tito' } }));
+      await assertFails(setDoc(doc(as('tito'), 'agendas/srl4'), { ...work, members: ['tito'], admins: [] }));
+    });
+
+    it('ingresso con invito come dipendente e uscita (anche da titolare)', async () => {
+      const code = work.inviteCode;
+      const nina = as('nina');
+      await assertSucceeds(updateDoc(doc(nina, 'agendas/srl'), { members: arrayUnion('nina'), 'memberNames.nina': 'Nina', joinCode: code }));
+      await assertFails(getDocs(collection(nina, 'agendas/srl/items')));
+      await assertFails(updateDoc(doc(as('ugo'), 'agendas/srl'), { members: arrayUnion('ugo'), admins: arrayUnion('ugo'), 'memberNames.ugo': 'Ugo', joinCode: code }));
+      await assertSucceeds(updateDoc(doc(as('tito'), 'agendas/srl'), { admins: arrayUnion('dora') }));
+      await assertFails(updateDoc(doc(as('dora'), 'agendas/srl'), { members: arrayRemove('dora'), 'memberNames.dora': deleteField() }));
+      await assertSucceeds(updateDoc(doc(as('dora'), 'agendas/srl'), { members: arrayRemove('dora'), admins: arrayRemove('dora'), 'memberNames.dora': deleteField() }));
+    });
+
+    it('un titolare rigenera il link di invito', async () => {
+      await assertSucceeds(updateDoc(doc(as('tito'), 'agendas/srl'), { admins: arrayUnion('dora') }));
+      const dora = as('dora');
+      const code = 'n'.repeat(32);
+      const batch = writeBatch(dora);
+      batch.update(doc(dora, 'agendas/srl'), { inviteCode: code });
+      batch.set(doc(dora, `agendaInvites/${code}`), { agendaId: 'srl', name: 'Rossi Srl', ownerName: 'Dora', kind: 'lavoro' });
+      await assertSucceeds(batch.commit());
+      await assertFails(updateDoc(doc(as('dino'), 'agendas/srl'), { inviteCode: 'z'.repeat(32) }));
+    });
+  });
 });

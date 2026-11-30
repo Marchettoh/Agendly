@@ -1,6 +1,7 @@
 import {
   collection,
   deleteDoc,
+  where,
   doc,
   onSnapshot,
   orderBy,
@@ -15,7 +16,13 @@ import {
 } from 'firebase/firestore';
 import { getFirebase } from './firebase';
 import { DEFAULT_REMINDER_TIME, addDaysKey, diffDaysKey, nextOccurrenceDate, nextRecurringDate, todayKey, zonedToUtc } from './time';
-import type { Item, ItemDoc, ItemInput, Recurrence, Status } from './types';
+import type { Item, ItemDoc, ItemInput, Recurrence, Status, WorkVisibility } from './types';
+
+/** Campi degli impegni negli spazi Lavoro: a chi è assegnato e chi lo vede. */
+export interface WorkFields {
+  assignees: string[];
+  visibility: WorkVisibility;
+}
 
 const itemsCol = (uid: string, agendaId: string | null = null) =>
   agendaId ? collection(getFirebase().db, 'agendas', agendaId, 'items') : collection(getFirebase().db, 'users', uid, 'items');
@@ -125,11 +132,47 @@ export function subscribeAgendaItems(agendaId: string, onData: (items: Item[]) =
   );
 }
 
+/**
+ * Spazio Lavoro visto da un dipendente: le regole gli permettono di leggere solo gli
+ * impegni assegnati a lui e quelli per tutto il team, quindi servono due query
+ * (una query su tutta la collezione verrebbe rifiutata).
+ */
+export function subscribeWorkItemsForMember(agendaId: string, uid: string, onData: (items: Item[]) => void, onError: (e: Error) => void) {
+  let mine: Item[] | null = null;
+  let team: Item[] | null = null;
+  const emit = () => {
+    if (!mine || !team) return;
+    const byId = new Map([...team, ...mine].map((i) => [i.id, i]));
+    onData([...byId.values()].sort((a, b) => a.startAt.getTime() - b.startAt.getTime()));
+  };
+  const toItems = (docs: QueryDocumentSnapshot<DocumentData>[]) => docs.map((d) => fromSnapshot(d)).filter((x): x is Item => x !== null);
+  const unsubMine = onSnapshot(
+    query(itemsCol('', agendaId), where('assignees', 'array-contains', uid)),
+    (snap) => {
+      mine = toItems(snap.docs);
+      emit();
+    },
+    onError,
+  );
+  const unsubTeam = onSnapshot(
+    query(itemsCol('', agendaId), where('visibility', '==', 'team')),
+    (snap) => {
+      team = toItems(snap.docs);
+      emit();
+    },
+    onError,
+  );
+  return () => {
+    unsubMine();
+    unsubTeam();
+  };
+}
+
 export async function createItem(
   uid: string,
   rawInput: ItemInput,
   timezone: string,
-  agenda?: { id: string; authorName: string },
+  agenda?: { id: string; authorName: string; work?: WorkFields },
 ): Promise<string> {
   const ref = doc(itemsCol(uid, agenda?.id ?? null));
   const anchorDate = rawInput.date;
@@ -137,6 +180,7 @@ export async function createItem(
   const data = {
     ...input,
     ...(agenda ? { createdBy: uid, createdByName: agenda.authorName.slice(0, 80) } : {}),
+    ...(agenda?.work ? { assignees: agenda.work.assignees, visibility: agenda.work.visibility } : {}),
     anchorDate,
     title: input.title.trim(),
     description: input.description.trim(),
@@ -156,7 +200,8 @@ function advanceIfRecurringCompleted(input: ItemInput, anchorDate: string, timez
   return { ...withDate(input, nextRecurringDate(anchorDate, input.date, input.recurrence, todayKey(timezone))), status: 'da_fare' };
 }
 
-export async function updateItem(uid: string, item: Item, rawInput: ItemInput): Promise<void> {
+/** `work` va passato solo da un titolare che riassegna l'impegno: altrimenti i campi restano invariati. */
+export async function updateItem(uid: string, item: Item, rawInput: ItemInput, work?: WorkFields): Promise<void> {
   const seriesChanged = rawInput.date !== item.date || rawInput.recurrence !== item.recurrence;
   const anchorDate = seriesChanged ? rawInput.date : (item.anchorDate ?? item.date);
   const input = advanceIfRecurringCompleted(normalizeEnd(rawInput), anchorDate, item.timezone);
@@ -165,6 +210,7 @@ export async function updateItem(uid: string, item: Item, rawInput: ItemInput): 
   await commit(
     updateDoc(itemRef(uid, item), {
       ...input,
+      ...(work ? { assignees: work.assignees, visibility: work.visibility } : {}),
       anchorDate,
       title: input.title.trim(),
       description: input.description.trim(),

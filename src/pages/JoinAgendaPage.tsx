@@ -1,6 +1,9 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { Users } from 'lucide-react';
+import clsx from 'clsx';
+import { SpaceIcon } from '../components/Spaces';
+import { SPACE_STYLES } from '../lib/spaces';
 import { PageHeader } from '../components/PageHeader';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
@@ -40,6 +43,7 @@ export default function JoinAgendaPage() {
     );
 
   const already = agendas.some((a) => a.id === invite.agendaId);
+  const work = invite.kind === 'lavoro';
 
   const join = async () => {
     if (!user) return;
@@ -59,11 +63,18 @@ export default function JoinAgendaPage() {
     <>
       <PageHeader title="Invito" back />
       <Card className="p-6 text-center">
-        <span className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-brand-light text-brand dark:bg-blue-500/15">
-          <Users className="h-7 w-7" />
+        <span className={clsx('mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl', SPACE_STYLES[work ? 'lavoro' : 'casa'])}>
+          <SpaceIcon kind={work ? 'lavoro' : 'casa'} className="h-7 w-7" />
         </span>
         <h2 className="text-xl font-bold text-brand-dark dark:text-white">{invite.name}</h2>
-        <p className="mt-1 text-sm text-slate-500">{invite.ownerName} ti invita a condividere questa agenda.</p>
+        <p className="mt-1 text-sm text-slate-500">
+          {work ? `${invite.ownerName} ti invita come dipendente nello spazio Lavoro.` : `${invite.ownerName} ti invita nell’agenda di casa.`}
+        </p>
+        <p className="mx-auto mt-3 max-w-sm rounded-xl bg-slate-50 px-3 py-2 text-left text-xs text-slate-600 dark:bg-white/5 dark:text-slate-300">
+          {work
+            ? 'I titolari vedranno solo gli impegni che aggiungi in questo spazio Lavoro e quelli che ti assegnano. I tuoi impegni personali e di casa restano privati.'
+            : 'I familiari vedranno gli impegni di questa agenda di casa. Gli impegni di lavoro e quelli personali restano separati.'}
+        </p>
         {already ? (
           <Link to="/agende" className="mt-6 block">
             <Button block size="lg">Fai già parte di questa agenda</Button>
@@ -72,7 +83,7 @@ export default function JoinAgendaPage() {
           <>
             <label className="my-6 flex items-center justify-between gap-3 text-left text-sm text-ink dark:text-slate-200">
               <span>
-                <span className="block font-medium">Usala come agenda predefinita</span>
+                <span className="block font-medium">{work ? 'Usalo come agenda predefinita' : 'Usala come agenda predefinita'}</span>
                 <span className="text-slate-500">I nuovi impegni verranno aggiunti qui</span>
               </span>
               <Toggle checked={makeDefault} onChange={setMakeDefault} label="Usala come agenda predefinita" />

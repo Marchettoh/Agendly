@@ -1,7 +1,7 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { initializeApp, deleteApp } from '../functions/node_modules/firebase-admin/lib/app/index.js';
 import { getFirestore, Timestamp } from '../functions/node_modules/firebase-admin/lib/firestore/index.js';
-import { buildMessage, nextReminder, processDueReminders } from '../functions/src/reminders';
+import { buildMessage, nextReminder, processDueReminders, sharedRecipients } from '../functions/src/reminders';
 
 process.env.FIRESTORE_EMULATOR_HOST ??= '127.0.0.1:8080';
 const app = initializeApp({ projectId: 'demo-agendly' }, 'reminders-test');
@@ -65,6 +65,25 @@ describe('fine impegno e agende condivise', () => {
     const calls = send.mock.calls.map((c) => (c[0] as unknown as { data: Record<string, string> }).data);
     expect(calls.map((d) => d.uid).sort()).toEqual(['alice', 'bob']);
     expect(calls[0].body).toContain('Agenda: Famiglia');
+  });
+});
+
+describe('spazi Lavoro', () => {
+  it('destinatari: assegnatari ancora membri, tutto il team se pubblico, tutti i familiari a Casa', () => {
+    const work = { kind: 'lavoro', members: ['tito', 'dino', 'dora'] };
+    expect(sharedRecipients(work, { assignees: ['dino', 'ex'], visibility: 'assegnati' })).toEqual(['dino']);
+    expect(sharedRecipients(work, { assignees: ['dino'], visibility: 'team' })).toEqual(['tito', 'dino', 'dora']);
+    expect(sharedRecipients({ members: ['a', 'b'] }, {})).toEqual(['a', 'b']);
+  });
+
+  it('il promemoria di un impegno assegnato arriva solo al dipendente, non al titolare', async () => {
+    await db.doc('agendas/srl').set({ name: 'Rossi Srl', kind: 'lavoro', ownerId: 'tito', admins: ['tito'], members: ['tito', 'dino', 'dora'], memberNames: {}, inviteCode: 'x' });
+    for (const u of ['tito', 'dino', 'dora']) await db.doc(`users/${u}/fcmTokens/t-${u}`).set({ token: `t-${u}` });
+    await db.doc('agendas/srl/items/w').set({ ...base, date: '2026-03-29', time: '10:00', recurrence: 'none', assignees: ['dino'], visibility: 'assegnati', remindAt: Timestamp.fromDate(new Date('2026-03-29T07:45:00Z')) });
+    const send = vi.fn(async ({ tokens }: { tokens: string[] }) => ({ successCount: tokens.length, responses: tokens.map(() => ({ success: true })) }));
+    await processDueReminders(db, { sendEachForMulticast: send } as never, new Date('2026-03-29T07:46:00Z'));
+    const uids = send.mock.calls.map((c) => (c[0] as unknown as { data: Record<string, string> }).data.uid);
+    expect(uids).toEqual(['dino']);
   });
 });
 

@@ -1,22 +1,31 @@
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
-import { Bell, CalendarDays, Home, Plus, Settings } from 'lucide-react';
+import { Bell, Briefcase, CalendarDays, Home, Plus, Settings } from 'lucide-react';
 import clsx from 'clsx';
 import { Logo } from './Logo';
 import { OfflineBanner } from './OfflineBanner';
 import { useReminderWatcher } from '../hooks/useReminderWatcher';
+import { useData } from '../contexts/DataContext';
 
-const NAV = [
+type NavItem = { to: string; label: string; icon: typeof Home; end?: boolean; primary?: boolean };
+
+const BASE_NAV: NavItem[] = [
   { to: '/', label: 'Oggi', icon: Home, end: true },
   { to: '/agenda', label: 'Agenda', icon: CalendarDays },
   { to: '/nuovo', label: 'Aggiungi', icon: Plus, primary: true },
   { to: '/promemoria', label: 'Promemoria', icon: Bell },
   { to: '/impostazioni', label: 'Impostazioni', icon: Settings },
 ];
+const TEAM_NAV: NavItem = { to: '/team', label: 'Team', icon: Briefcase };
 
 export function AppLayout() {
   const { pathname } = useLocation();
   useReminderWatcher();
   const hideNav = pathname.startsWith('/nuovo') || pathname.includes('/modifica');
+  const { managedWork } = useData();
+  const showTeam = managedWork.length > 0;
+  // Desktop: Team dopo Agenda. Mobile: la barra resta a 5 voci, il Team si apre dalla card in Oggi.
+  const NAV = showTeam ? [...BASE_NAV.slice(0, 2), TEAM_NAV, ...BASE_NAV.slice(2)] : BASE_NAV;
+  const MOBILE_NAV = BASE_NAV;
 
   return (
     <div className="min-h-dvh bg-surface dark:bg-night md:flex">
@@ -61,7 +70,7 @@ export function AppLayout() {
           className="fixed inset-x-0 bottom-0 z-40 border-t border-slate-100 bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur dark:border-night-border dark:bg-night-card/95 md:hidden"
         >
           <ul className="mx-auto grid h-16 max-w-lg grid-cols-5 items-center">
-            {NAV.map(({ to, label, icon: Icon, end, primary }) => (
+            {MOBILE_NAV.map(({ to, label, icon: Icon, end, primary }) => (
               <li key={to} className="flex justify-center">
                 {primary ? (
                   <NavLink to={to} aria-label={label} className="-mt-7 flex h-14 w-14 items-center justify-center rounded-2xl bg-brand text-white shadow-fab transition active:scale-95">
