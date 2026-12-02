@@ -17,6 +17,7 @@ import { useData } from '../contexts/DataContext';
 import { useToast } from '../contexts/ToastContext';
 import { createItem, toInput, updateItem, type WorkFields } from '../lib/items';
 import { errorMessage } from '../lib/errors';
+import { waitForNewItemDelivery } from '../lib/messaging';
 import {
   CATEGORIES,
   CATEGORY_LABELS,
@@ -194,6 +195,15 @@ export default function ItemFormPage() {
         const newId = await createItem(user.uid, input, timezone, agendaId ? { id: agendaId, authorName, work } : undefined);
         toast.success(agendaId ? `Aggiunto in ${agendaName(agendaId)}` : 'Impegno aggiunto', { label: 'Vedi', onClick: () => navigate(`/voce/${newId}`) });
         navigate(-1);
+        // Conferma a chi crea l'impegno che l'avviso urgente è arrivato agli altri membri (e a chi no).
+        if (agendaId) {
+          waitForNewItemDelivery(agendaId, newId).then((r) => {
+            if (!r || r.recipients === 0) return;
+            const missing = [...r.noDeviceNames, ...r.failedNames];
+            if (!missing.length) toast.success(r.recipients === 1 ? 'Avviso inviato all’altro membro' : `Avviso inviato a tutti i ${r.recipients} membri`);
+            else toast.error(`Avviso inviato a ${r.delivered} membri su ${r.recipients}. Non raggiungibili: ${missing.join(', ')} (notifiche non attive).`);
+          });
+        }
       }
     } catch (err) {
       toast.error(errorMessage(err, 'Impossibile salvare. Riprova.'));

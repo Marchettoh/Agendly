@@ -242,4 +242,14 @@ describe('Firestore rules', () => {
       await assertFails(updateDoc(doc(as('dino'), 'agendas/srl'), { inviteCode: 'z'.repeat(32) }));
     });
   });
+  it('l’esito dell’avviso “nuovo impegno” lo legge solo chi ha creato l’impegno e nessuno lo scrive', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), 'agendas/fam'), { name: 'Famiglia', ownerId: 'alice', members: ['alice', 'bob'], memberNames: {}, inviteCode: 'x'.repeat(16) });
+      await setDoc(doc(ctx.firestore(), 'agendas/fam/avvisi/i1'), { createdBy: 'bob', status: 'inviato', recipients: ['alice'] });
+    });
+    await assertSucceeds(getDoc(doc(env.authenticatedContext('bob').firestore(), 'agendas/fam/avvisi/i1')));
+    await assertFails(getDoc(doc(env.authenticatedContext('alice').firestore(), 'agendas/fam/avvisi/i1')));
+    await assertFails(getDoc(doc(env.authenticatedContext('bob').firestore(), 'agendas/fam/avvisi/assente')));
+    await assertFails(setDoc(doc(env.authenticatedContext('bob').firestore(), 'agendas/fam/avvisi/i2'), { createdBy: 'bob', status: 'inviato' }));
+  });
 });

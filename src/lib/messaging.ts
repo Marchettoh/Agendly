@@ -1,4 +1,4 @@
-import { deleteDoc, doc, serverTimestamp, setDoc } from 'firebase/firestore';
+import { deleteDoc, doc, getDoc, serverTimestamp, setDoc } from 'firebase/firestore';
 import { deleteToken, getMessaging, getToken, isSupported, onMessage, type MessagePayload } from 'firebase/messaging';
 import { getFirebase, vapidKey } from './firebase';
 
@@ -104,7 +104,38 @@ export async function showLocalNotification(n: LocalNotification): Promise<void>
     data: { url: `/voce/${n.itemId}` },
     actions: [{ action: 'open', title: 'Apri Agendly' }],
     requireInteraction: n.urgent,
+    renotify: n.urgent && !!n.tag,
   };
   if (reg) await reg.showNotification(n.title, options);
   else new Notification(n.title, options);
+}
+
+export interface NewItemDelivery {
+  recipients: number;
+  delivered: number;
+  noDeviceNames: string[];
+  failedNames: string[];
+}
+
+/**
+ * Esito dell'avviso "nuovo impegno" inviato dal server agli altri membri.
+ * Il documento compare qualche secondo dopo il salvataggio: lo si controlla per circa 30 secondi.
+ */
+export async function waitForNewItemDelivery(agendaId: string, itemId: string, timeoutMs = 30_000): Promise<NewItemDelivery | null> {
+  const ref = doc(getFirebase().db, 'agendas', agendaId, 'avvisi', itemId);
+  const until = Date.now() + timeoutMs;
+  while (Date.now() < until) {
+    const snap = await getDoc(ref).catch(() => null);
+    const d = snap?.exists() ? snap.data() : null;
+    if (d?.status === 'inviato') {
+      return {
+        recipients: (d.recipients as string[] | undefined)?.length ?? 0,
+        delivered: (d.delivered as string[] | undefined)?.length ?? 0,
+        noDeviceNames: (d.noDeviceNames as string[] | undefined) ?? [],
+        failedNames: (d.failedNames as string[] | undefined) ?? [],
+      };
+    }
+    await new Promise((r) => setTimeout(r, 2000));
+  }
+  return null;
 }
