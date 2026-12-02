@@ -40,6 +40,8 @@ interface DataApi {
   itemsLoading: boolean;
   profile: UserProfile | null;
   agendas: Agenda[];
+  /** true dopo il primo elenco delle agende: prima `agendas` è vuoto anche per chi ne ha */
+  agendasReady: boolean;
   /** Agenda predefinita per i nuovi impegni, null = personale */
   defaultAgendaId: string | null;
   agendaName: (id: string | null) => string | null;
@@ -55,6 +57,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
   const [personal, setPersonal] = useState<Item[]>([]);
   const [shared, setShared] = useState<Record<string, Item[]>>({});
   const [agendas, setAgendas] = useState<Agenda[]>([]);
+  const [agendasReady, setAgendasReady] = useState(false);
   const [itemsLoading, setItemsLoading] = useState(true);
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -73,6 +76,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
       setPersonal([]);
       setShared({});
       setAgendas([]);
+      setAgendasReady(false);
       setProfile(null);
       setItemsLoading(true);
       return;
@@ -91,7 +95,17 @@ export function DataProvider({ children }: { children: ReactNode }) {
       },
     );
     const unsubProfile = subscribeProfile(user.uid, setProfile, onErr);
-    const unsubAgendas = subscribeAgendas(user.uid, setAgendas, onErr);
+    const unsubAgendas = subscribeAgendas(
+      user.uid,
+      (list) => {
+        setAgendas(list);
+        setAgendasReady(true);
+      },
+      (e) => {
+        setAgendasReady(true);
+        onErr(e);
+      },
+    );
     return () => {
       unsubItems();
       unsubProfile();
@@ -169,13 +183,14 @@ export function DataProvider({ children }: { children: ReactNode }) {
       itemsLoading,
       profile,
       agendas,
+      agendasReady,
       defaultAgendaId: preferred && names.has(preferred) ? preferred : null,
       agendaName: (id) => (id ? (names.get(id) ?? 'Agenda condivisa') : null),
       timezone: profile?.timezone || DEFAULT_TIMEZONE,
       error,
       getItem: (id) => byId.get(id),
     };
-  }, [personal, shared, agendas, itemsLoading, profile, error, scope, setScope, uid]);
+  }, [personal, shared, agendas, agendasReady, itemsLoading, profile, error, scope, setScope, uid]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
