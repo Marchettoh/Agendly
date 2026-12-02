@@ -227,6 +227,12 @@ service cloud.firestore {
         allow update: if validItem(request.resource.data) && canUpdateItem(agendaOf(agendaId), resource.data, request.resource.data);
         allow delete: if canDeleteItem(agendaOf(agendaId), resource.data);
       }
+
+      // Esito dell'avviso "nuovo impegno" scritto dalla Cloud Function: lo legge solo chi ha creato l'impegno.
+      match /avvisi/{itemId} {
+        allow get: if signedIn() && resource.data.createdBy == request.auth.uid;
+        allow list, write: if false;
+      }
     }
 
     function isManagerAfter(agendaId) {

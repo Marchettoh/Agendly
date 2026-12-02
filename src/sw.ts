@@ -64,7 +64,9 @@ if (firebaseConfig.apiKey && firebaseConfig.messagingSenderId) {
       data: { url: d.itemId ? `/voce/${d.itemId}` : '/oggi' },
       actions: [{ action: 'open', title: 'Apri Agendly' }],
       requireInteraction: urgent,
-      vibrate: urgent ? [200, 100, 200, 100, 200] : [100],
+      // Nuovo impegno: suona/vibra di nuovo anche se c'è già una notifica con lo stesso tag.
+      renotify: d.kind === 'nuovo',
+      vibrate: urgent ? [300, 100, 300, 100, 300, 100, 300] : [100],
       timestamp: d.time ? Number(d.time) : Date.now(),
     } as NotificationOptions;
     return self.registration.showNotification(d.title ?? 'Agendly', options);
