@@ -11,6 +11,7 @@ import {
   Timestamp,
   updateDoc,
   type DocumentData,
+  type Unsubscribe,
   type QueryDocumentSnapshot,
   type DocumentSnapshot,
 } from 'firebase/firestore';
@@ -172,7 +173,7 @@ export async function createItem(
   uid: string,
   rawInput: ItemInput,
   timezone: string,
-  agenda?: { id: string; authorName: string; work?: WorkFields },
+  agenda?: { id: string; authorName: string; work?: WorkFields; riservato?: boolean },
 ): Promise<string> {
   const ref = doc(itemsCol(uid, agenda?.id ?? null));
   const anchorDate = rawInput.date;
@@ -181,6 +182,7 @@ export async function createItem(
     ...input,
     ...(agenda ? { createdBy: uid, createdByName: agenda.authorName.slice(0, 80) } : {}),
     ...(agenda?.work ? { assignees: agenda.work.assignees, visibility: agenda.work.visibility } : {}),
+    ...(agenda?.work && agenda.riservato ? { riservato: true } : {}),
     anchorDate,
     title: input.title.trim(),
     description: input.description.trim(),
@@ -200,8 +202,11 @@ function advanceIfRecurringCompleted(input: ItemInput, anchorDate: string, timez
   return { ...withDate(input, nextRecurringDate(anchorDate, input.date, input.recurrence, todayKey(timezone))), status: 'da_fare' };
 }
 
-/** `work` va passato solo da un titolare che riassegna l'impegno: altrimenti i campi restano invariati. */
-export async function updateItem(uid: string, item: Item, rawInput: ItemInput, work?: WorkFields): Promise<void> {
+/**
+ * `work` va passato solo da un titolare che riassegna l'impegno: altrimenti i campi restano invariati.
+ * `riservato` (solo spazi Lavoro) va passato solo da chi può cambiarlo: titolare o autore dell'impegno.
+ */
+export async function updateItem(uid: string, item: Item, rawInput: ItemInput, work?: WorkFields, riservato?: boolean): Promise<void> {
   const seriesChanged = rawInput.date !== item.date || rawInput.recurrence !== item.recurrence;
   const anchorDate = seriesChanged ? rawInput.date : (item.anchorDate ?? item.date);
   const input = advanceIfRecurringCompleted(normalizeEnd(rawInput), anchorDate, item.timezone);
@@ -211,6 +216,7 @@ export async function updateItem(uid: string, item: Item, rawInput: ItemInput, w
     updateDoc(itemRef(uid, item), {
       ...input,
       ...(work ? { assignees: work.assignees, visibility: work.visibility } : {}),
+      ...(riservato !== undefined && item.agendaId ? { riservato } : {}),
       anchorDate,
       title: input.title.trim(),
       description: input.description.trim(),
@@ -264,4 +270,106 @@ export async function moveItem(uid: string, item: Item, date: string): Promise<v
 
 export async function deleteItem(uid: string, item: Pick<Item, 'id' | 'agendaId'>): Promise<void> {
   await commit(deleteDoc(itemRef(uid, item)));
+}
+
+/** Raccolta con le copie degli impegni di lavoro condivisi con la famiglia (scritte dalle Cloud Functions). */
+const familySharesCol = () => collection(getFirebase().db, 'familyShares');
+
+interface SharedWorkDoc {
+  type: Item['type'];
+  title: string;
+  date: string;
+  time: string | null;
+  timezone: string;
+  startAt: Timestamp;
+  endDate?: string | null;
+  endTime?: string | null;
+  endAt?: Timestamp | null;
+  recurrence: Recurrence;
+  anchorDate?: string;
+  status: Status;
+}
+
+/** Copia condivisa → Item in sola lettura, senza promemoria né priorità (niente avvisi alla famiglia). */
+function fromSharedWork(id: string, d: SharedWorkDoc, ownerUid: string, ownerName: string): Item {
+  return {
+    id: `fam-${ownerUid}-${id}`,
+    agendaId: null,
+    type: d.type,
+    title: d.title,
+    description: '',
+    date: d.date,
+    time: d.time ?? null,
+    timezone: d.timezone,
+    startAt: d.startAt.toDate(),
+    endDate: d.endDate ?? null,
+    endTime: d.endTime ?? null,
+    endAt: d.endAt ? d.endAt.toDate() : null,
+    category: 'lavoro',
+    priority: 'media',
+    status: d.status,
+    reminderMinutes: null,
+    remindAt: null,
+    recurrence: d.recurrence,
+    anchorDate: d.anchorDate,
+    completedAt: null,
+    createdAt: null,
+    updatedAt: null,
+    familyShare: { ownerUid, ownerName },
+  };
+}
+
+/**
+ * Impegni di lavoro che i familiari hanno scelto di condividere con `uid`.
+ * Le regole permettono di leggere solo le condivisioni in cui `uid` è tra i familiari.
+ */
+export function subscribeFamilyWork(uid: string, onData: (items: Item[]) => void, onError: (e: Error) => void) {
+  const docs = new Map<string, { id: string; data: SharedWorkDoc }[]>();
+  const names = new Map<string, string>();
+  const subs = new Map<string, Unsubscribe>();
+  const emit = () =>
+    onData(
+      [...docs]
+        .flatMap(([owner, list]) => list.map((d) => fromSharedWork(d.id, d.data, owner, names.get(owner) || 'Familiare')))
+        .sort((a, b) => a.startAt.getTime() - b.startAt.getTime()),
+    );
+  const unsubShares = onSnapshot(
+    query(familySharesCol(), where('viewers', 'array-contains', uid)),
+    (snap) => {
+      names.clear();
+      snap.docs.forEach((d) => names.set(d.id, String(d.get('name') ?? '')));
+      for (const [owner, unsub] of subs) {
+        if (names.has(owner)) continue;
+        unsub();
+        subs.delete(owner);
+        docs.delete(owner);
+      }
+      for (const owner of names.keys()) {
+        if (subs.has(owner)) continue;
+        subs.set(
+          owner,
+          onSnapshot(
+            collection(getFirebase().db, 'familyShares', owner, 'lavoro'),
+            (s) => {
+              docs.set(owner, s.docs.map((d) => ({ id: d.id, data: d.data() as SharedWorkDoc })));
+              emit();
+            },
+            (e) => {
+              // Condivisione appena spenta o familiare rimosso: semplicemente non la mostriamo più.
+              console.warn('Lavoro condiviso non disponibile', owner, e);
+              subs.delete(owner);
+              docs.delete(owner);
+              emit();
+            },
+          ),
+        );
+      }
+      emit();
+    },
+    onError,
+  );
+  return () => {
+    unsubShares();
+    subs.forEach((u) => u());
+  };
 }

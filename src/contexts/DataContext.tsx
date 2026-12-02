@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useAuth } from './AuthContext';
-import { subscribeAgendaItems, subscribeItems, subscribeWorkItemsForMember } from '../lib/items';
+import { subscribeAgendaItems, subscribeFamilyWork, subscribeItems, subscribeWorkItemsForMember } from '../lib/items';
 import { concernsMe, filterByScope, isTitolare, isWorkSpace, itemScope } from '../lib/spaces';
 import { subscribeAgendas } from '../lib/agendas';
 import { subscribeProfile } from '../lib/profile';
@@ -22,7 +22,8 @@ function readScope(): Scope {
 interface DataApi {
   /**
    * Agenda unificata dell'utente: voci personali, delle agende di Casa e, negli spazi
-   * Lavoro, solo quelle assegnate a lui o per tutto il team.
+   * Lavoro, solo quelle assegnate a lui o per tutto il team. Più il lavoro che i familiari
+   * hanno scelto di condividere con lui (sola lettura, contesto Casa).
    */
   items: Item[];
   /** `items` filtrate per contesto (Tutto / Casa / Lavoro) */
@@ -54,6 +55,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
   const { user } = useAuth();
   const [personal, setPersonal] = useState<Item[]>([]);
   const [shared, setShared] = useState<Record<string, Item[]>>({});
+  const [familyWork, setFamilyWork] = useState<Item[]>([]);
   const [agendas, setAgendas] = useState<Agenda[]>([]);
   const [itemsLoading, setItemsLoading] = useState(true);
   const [profile, setProfile] = useState<UserProfile | null>(null);
@@ -72,6 +74,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
     if (!user) {
       setPersonal([]);
       setShared({});
+      setFamilyWork([]);
       setAgendas([]);
       setProfile(null);
       setItemsLoading(true);
@@ -92,7 +95,10 @@ export function DataProvider({ children }: { children: ReactNode }) {
     );
     const unsubProfile = subscribeProfile(user.uid, setProfile, onErr);
     const unsubAgendas = subscribeAgendas(user.uid, setAgendas, onErr);
+    // Facoltativo: se non arriva, l'agenda funziona lo stesso.
+    const unsubFamily = subscribeFamilyWork(user.uid, setFamilyWork, (e) => console.warn('Lavoro dei familiari non disponibile', e));
     return () => {
+      unsubFamily();
       unsubItems();
       unsubProfile();
       unsubAgendas();
@@ -149,7 +155,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
       if (isTitolare(agenda, uid)) teamItems[id] = list;
       sharedMine.push(...(uid ? list.filter((i) => concernsMe(i, uid)) : []));
     }
-    const items = [...personal, ...sharedMine].sort((a, b) => a.startAt.getTime() - b.startAt.getTime());
+    const items = [...personal, ...sharedMine, ...familyWork].sort((a, b) => a.startAt.getTime() - b.startAt.getTime());
     // getItem trova anche gli impegni dei dipendenti, così il titolare ne apre il dettaglio dalla pagina Team.
     const byId = new Map([...Object.values(teamItems).flat(), ...items].map((i) => [i.id, i]));
     const names = new Map(agendas.map((a) => [a.id, a.name]));
@@ -175,7 +181,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
       error,
       getItem: (id) => byId.get(id),
     };
-  }, [personal, shared, agendas, itemsLoading, profile, error, scope, setScope, uid]);
+  }, [personal, shared, familyWork, agendas, itemsLoading, profile, error, scope, setScope, uid]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

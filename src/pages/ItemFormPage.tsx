@@ -3,7 +3,7 @@ import { Navigate, useNavigate, useParams, useSearchParams } from 'react-router-
 import { AlarmClock, CalendarDays, Check, ChevronDown, Info, ListTodo } from 'lucide-react';
 import { SpaceIcon } from '../components/Spaces';
 import { Toggle } from '../components/ui/Toggle';
-import { canEditItem, isTitolare, isWorkSpace, roleOf, spaceKind, ROLE_LABELS } from '../lib/spaces';
+import { canEditItem, canSetRiservato, isTitolare, isWorkSpace, roleOf, spaceKind, ROLE_LABELS } from '../lib/spaces';
 import clsx from 'clsx';
 import { PageHeader } from '../components/PageHeader';
 import { Button } from '../components/ui/Button';
@@ -92,6 +92,7 @@ export default function ItemFormPage() {
   const [loaded, setLoaded] = useState(!id);
   const [assignees, setAssignees] = useState<string[]>(() => (user ? [user.uid] : []));
   const [teamVisible, setTeamVisible] = useState(false);
+  const [riservato, setRiservato] = useState(false);
 
   useEffect(() => {
     if (!editing || loaded) return;
@@ -107,6 +108,7 @@ export default function ItemFormPage() {
     }
     setAssignees(editing.assignees?.length ? editing.assignees : user ? [user.uid] : []);
     setTeamVisible(editing.visibility === 'team');
+    setRiservato(editing.riservato === true);
     setShowMore(true);
     setLoaded(true);
   }, [editing, loaded, user]);
@@ -125,6 +127,7 @@ export default function ItemFormPage() {
   const chosenAgenda = getAgenda(chosenAgendaId);
   const isWork = isWorkSpace(chosenAgenda) && !!chosenAgendaId;
   const amTitolare = isTitolare(chosenAgenda, user?.uid);
+  const riservatoEditable = isWork && canSetRiservato(editing ?? undefined, chosenAgenda, user?.uid);
 
   const chooseAgenda = (value: string) => {
     setAgendaChoice(value);
@@ -187,12 +190,12 @@ export default function ItemFormPage() {
     setSaving(true);
     try {
       if (editing) {
-        await updateItem(user.uid, editing, input, amTitolare ? work : undefined);
+        await updateItem(user.uid, editing, input, amTitolare ? work : undefined, riservatoEditable ? riservato : undefined);
         toast.success('Modifiche salvate');
         navigate(`/voce/${editing.id}`, { replace: true });
       } else {
         const authorName = profile?.displayName || user.displayName || user.email || '';
-        const newId = await createItem(user.uid, input, timezone, agendaId ? { id: agendaId, authorName, work } : undefined);
+        const newId = await createItem(user.uid, input, timezone, agendaId ? { id: agendaId, authorName, work, riservato: riservatoEditable && riservato } : undefined);
         toast.success(agendaId ? `Aggiunto in ${agendaName(agendaId)}` : 'Impegno aggiunto', { label: 'Vedi', onClick: () => navigate(`/voce/${newId}`) });
         navigate(-1);
         // Conferma a chi crea l'impegno che l'avviso urgente è arrivato agli altri membri (e a chi no).
@@ -240,8 +243,8 @@ export default function ItemFormPage() {
             <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" />
             {isWork
               ? amTitolare
-                ? 'Spazio Lavoro: lo vedono le persone a cui lo assegni e i titolari. Mai la famiglia.'
-                : 'Spazio Lavoro: lo vedi tu e i titolari della tua azienda. La tua famiglia no.'
+                ? 'Spazio Lavoro: lo vedono le persone a cui lo assegni e i titolari. La famiglia solo di chi condivide il proprio lavoro, se non è riservato.'
+                : 'Spazio Lavoro: lo vedi tu e i titolari della tua azienda. La tua famiglia solo se condividi il tuo lavoro dalle Impostazioni.'
               : chosenAgendaId
                 ? 'Spazio Casa: lo vedono solo i familiari. Il titolare non lo vede mai.'
                 : 'Personale: lo vedi solo tu.'}
@@ -285,6 +288,16 @@ export default function ItemFormPage() {
               </div>
             )}
           </div>
+        )}
+
+        {riservatoEditable && (
+          <label className="flex items-center justify-between gap-3 rounded-2xl border border-indigo-100 bg-indigo-50/50 p-4 text-sm text-ink dark:border-indigo-500/20 dark:bg-indigo-500/5 dark:text-slate-200">
+            <span>
+              <span className="block font-medium">Riservato</span>
+              <span className="text-slate-500">Non lo vede mai la famiglia, nemmeno di chi condivide il proprio lavoro</span>
+            </span>
+            <Toggle checked={riservato} onChange={setRiservato} label="Riservato" />
+          </label>
         )}
 
         <ChipGroup label="Tipo" value={form.type} options={TYPE_OPTIONS} onChange={changeType} />

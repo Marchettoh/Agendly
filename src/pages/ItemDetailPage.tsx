@@ -108,7 +108,7 @@ export default function ItemDetailPage() {
 
       <Card className="mb-4 p-5">
         <div className="mb-2 flex flex-wrap items-center gap-2">
-          <PriorityBadge priority={item.priority} />
+          {!item.familyShare && <PriorityBadge priority={item.priority} />}
           <StatusBadge status={item.status} />
           {overdue && <span className="rounded-full bg-amber-50 px-2 py-0.5 text-xs font-semibold text-amber-700 dark:bg-amber-500/15 dark:text-amber-300">In ritardo</span>}
         </div>
@@ -128,11 +128,18 @@ export default function ItemDetailPage() {
               {capitalize(formatInTz(item.endAt, timezone, item.endTime ? (item.endDate ? "EEEE d MMMM 'alle' HH:mm" : 'HH:mm') : 'EEEE d MMMM yyyy'))}
             </Row>
           )}
+          {item.familyShare ? (
+            <Row icon={<SpaceIcon kind="lavoro" className="h-5 w-5" />} label="Lavoro condiviso">
+              Lavoro di {item.familyShare.ownerName}
+              <span className="block text-sm text-slate-500">Lo vedi perché {item.familyShare.ownerName} condivide il suo lavoro con la famiglia.</span>
+            </Row>
+          ) : (
           <Row icon={<SpaceIcon kind={kind ?? 'personale'} className="h-5 w-5" />} label={kind === 'lavoro' ? 'Spazio Lavoro' : kind === 'casa' ? 'Spazio Casa' : 'Agenda'}>
             {agendaName(item.agendaId) ?? 'Personale'}
             {item.createdByName && <span className="block text-sm text-slate-500">Aggiunto da {item.createdByName}</span>}
             {!kind && <span className="block text-sm text-slate-500">Privato: lo vedi solo tu.</span>}
           </Row>
+          )}
           {kind === 'lavoro' && (
             <>
               {item.visibility !== 'team' && names.length > 0 && (
@@ -142,16 +149,23 @@ export default function ItemDetailPage() {
               )}
               <Row icon={item.visibility === 'team' ? <Eye className="h-5 w-5" /> : <Lock className="h-5 w-5" />} label="Chi lo vede">
                 {item.visibility === 'team' ? 'Tutto il team' : 'Gli assegnatari e i titolari'}
+                <span className="block text-sm text-slate-500">
+                  {item.riservato ? 'Riservato: mai alla famiglia, nemmeno a chi condivide il proprio lavoro.' : 'La famiglia lo vede solo se l’assegnatario condivide il suo lavoro con la famiglia.'}
+                </span>
               </Row>
             </>
           )}
-          <Row icon={<CategoryIcon category={item.category} className="h-5 w-5" />} label="Categoria">
-            {CATEGORY_LABELS[item.category]}
-          </Row>
-          <Row icon={<Bell className="h-5 w-5" />} label="Promemoria">
-            {reminderLabel(item.reminderMinutes)}
-            {item.remindAt && <span className="block text-sm text-slate-500">Prossimo avviso: {formatInTz(item.remindAt, timezone, "EEE d MMM 'alle' HH:mm")}</span>}
-          </Row>
+          {!item.familyShare && (
+            <>
+              <Row icon={<CategoryIcon category={item.category} className="h-5 w-5" />} label="Categoria">
+                {CATEGORY_LABELS[item.category]}
+              </Row>
+              <Row icon={<Bell className="h-5 w-5" />} label="Promemoria">
+                {reminderLabel(item.reminderMinutes)}
+                {item.remindAt && <span className="block text-sm text-slate-500">Prossimo avviso: {formatInTz(item.remindAt, timezone, "EEE d MMM 'alle' HH:mm")}</span>}
+              </Row>
+            </>
+          )}
           <Row icon={<Repeat className="h-5 w-5" />} label="Ripetizione">
             {RECURRENCE_LABELS[item.recurrence]}
           </Row>
@@ -174,7 +188,9 @@ export default function ItemDetailPage() {
 
       {!editable && (
         <p className="mb-4 rounded-2xl bg-slate-100 px-4 py-3 text-sm text-slate-600 dark:bg-white/5 dark:text-slate-300">
-          Questo impegno è gestito dal titolare: puoi consultarlo ma non modificarlo.
+          {item.familyShare
+            ? `Impegno di lavoro di ${item.familyShare.ownerName}: puoi consultarlo ma non modificarlo.`
+            : 'Questo impegno è gestito dal titolare: puoi consultarlo ma non modificarlo.'}
         </p>
       )}
 

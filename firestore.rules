@@ -8,6 +8,9 @@ rules_version = '2';
 //    un dipendente vede solo quelli assegnati a lui o pubblicati per tutto il team.
 // Un titolare non è membro delle agende di Casa dei dipendenti, quindi non può
 // leggerne gli impegni; i familiari non sono membri dello spazio Lavoro.
+// Lavoro condiviso con la famiglia: chi lo attiva (shareWorkWithFamily, spento per default) fa
+// vedere ai familiari una copia ridotta dei propri impegni di lavoro non riservati, in
+// familyShares/{uid}. La scrivono solo le Cloud Functions; i familiari la leggono e basta.
 // Si entra in un'agenda solo conoscendo il codice di invito. Tutto il resto è negato.
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -25,12 +28,13 @@ service cloud.firestore {
     }
 
     function validProfile(d) {
-      return d.keys().hasOnly(['displayName', 'email', 'timezone', 'notificationsEnabled', 'theme', 'defaultAgendaId', 'createdAt', 'updatedAt'])
+      return d.keys().hasOnly(['displayName', 'email', 'timezone', 'notificationsEnabled', 'theme', 'defaultAgendaId', 'shareWorkWithFamily', 'createdAt', 'updatedAt'])
         && (!('defaultAgendaId' in d) || d.defaultAgendaId == null || (d.defaultAgendaId is string && d.defaultAgendaId.size() <= 64))
         && (!('displayName' in d) || (d.displayName is string && d.displayName.size() <= 80))
         && (!('email' in d) || (d.email is string && d.email.size() <= 254))
         && (!('timezone' in d) || (d.timezone is string && d.timezone.size() > 0 && d.timezone.size() <= 64))
         && (!('notificationsEnabled' in d) || d.notificationsEnabled is bool)
+        && (!('shareWorkWithFamily' in d) || d.shareWorkWithFamily is bool)
         && (!('theme' in d) || d.theme in ['system', 'light', 'dark']);
     }
 
@@ -38,7 +42,7 @@ service cloud.firestore {
       return d.keys().hasOnly([
           'type', 'title', 'description', 'date', 'time', 'timezone', 'startAt', 'category', 'priority',
           'status', 'reminderMinutes', 'remindAt', 'recurrence', 'anchorDate', 'endDate', 'endTime', 'endAt',
-          'createdBy', 'createdByName', 'assignees', 'visibility', 'completedAt', 'createdAt', 'updatedAt'
+          'createdBy', 'createdByName', 'assignees', 'visibility', 'riservato', 'completedAt', 'createdAt', 'updatedAt'
         ])
         && d.keys().hasAll(['type', 'title', 'date', 'timezone', 'startAt', 'category', 'priority', 'status', 'recurrence'])
         && d.type in ['evento', 'attivita', 'promemoria']
@@ -115,14 +119,16 @@ service cloud.firestore {
     }
 
     function noWorkFields(d) {
-      return !('assignees' in d) && !('visibility' in d);
+      return !('assignees' in d) && !('visibility' in d) && !('riservato' in d);
     }
 
     // Campi obbligatori degli impegni di lavoro: assegnatari (membri dello spazio) e visibilità.
     function validWorkFields(a, d) {
       return d.get('assignees', null) is list && d.assignees.size() > 0 && d.assignees.size() <= 50
         && a.members.hasAll(d.assignees)
-        && d.visibility in ['assegnati', 'team'];
+        && d.visibility in ['assegnati', 'team']
+        // Riservato: l'impegno non arriva mai alla famiglia di chi condivide il lavoro.
+        && (!('riservato' in d) || d.riservato is bool);
     }
 
     function canReadItem(a, d) {
@@ -157,7 +163,9 @@ service cloud.firestore {
             || (request.auth.uid in before.assignees
               && before.visibility == 'assegnati'
               && after.assignees == before.assignees
-              && after.visibility == before.visibility)
+              && after.visibility == before.visibility
+              // Solo chi l'ha creato toglie o mette "riservato" (un titolare può averlo voluto riservato).
+              && (after.get('riservato', false) == before.get('riservato', false) || before.get('createdBy', null) == request.auth.uid))
           ))
         );
     }
@@ -251,6 +259,18 @@ service cloud.firestore {
         && isManagerAfter(request.resource.data.agendaId)
         && getAfter(agendaPath(request.resource.data.agendaId)).data.inviteCode == code;
       allow delete: if signedIn() && isManagerOf(agendaOf(resource.data.agendaId));
+    }
+
+    // Lavoro condiviso con la famiglia: sola lettura per i familiari elencati in viewers.
+    match /familyShares/{uid} {
+      allow read: if isOwner(uid) || (signedIn() && request.auth.uid in resource.data.viewers);
+      allow write: if false;
+
+      match /lavoro/{itemId} {
+        allow read: if isOwner(uid)
+          || (signedIn() && request.auth.uid in get(/databases/$(database)/documents/familyShares/$(uid)).data.viewers);
+        allow write: if false;
+      }
     }
 
     match /{document=**} {

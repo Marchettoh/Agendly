@@ -7,6 +7,8 @@ import { Card } from '../components/ui/Card';
 import { Input, Select } from '../components/ui/Field';
 import { Segmented } from '../components/ui/Chips';
 import { LogoMark } from '../components/Logo';
+import { Toggle } from '../components/ui/Toggle';
+import { isWorkSpace } from '../lib/spaces';
 import { PushStatusPill } from './NotificationsPage';
 import { useAuth } from '../contexts/AuthContext';
 import { useData } from '../contexts/DataContext';
@@ -31,7 +33,7 @@ function SectionTitle({ icon, children }: { icon: ReactNode; children: ReactNode
 
 export default function SettingsPage() {
   const { user, logout } = useAuth();
-  const { profile, timezone, agendas, defaultAgendaId, agendaName } = useData();
+  const { profile, timezone, agendas, defaultAgendaId, agendaName, hasWork } = useData();
   const { theme, setTheme } = useTheme();
   const toast = useToast();
   const push = usePushState();
@@ -60,6 +62,11 @@ export default function SettingsPage() {
     await save({ displayName: name.trim() }, 'Nome aggiornato');
     setSavingName(false);
   };
+
+  const shareWork = profile?.shareWorkWithFamily === true;
+  const hasFamily = agendas.some((a) => !isWorkSpace(a));
+  const changeShareWork = (on: boolean) =>
+    save({ shareWorkWithFamily: on }, on ? 'Ora la tua famiglia vede i tuoi impegni di lavoro' : 'La tua famiglia non vede più i tuoi impegni di lavoro');
 
   const changeTheme = (t: ThemePref) => {
     setTheme(t);
@@ -93,6 +100,20 @@ export default function SettingsPage() {
           <ChevronRight className="h-5 w-5 text-slate-400" />
         </Card>
       </Link>
+      {hasWork && (
+        <Card className="mt-3 p-5">
+          <label className="flex items-start justify-between gap-3">
+            <span>
+              <span className="block font-medium text-ink dark:text-slate-100">Condividi il mio lavoro con la famiglia</span>
+              <span className="mt-1 block text-sm text-slate-500">
+                I familiari delle tue agende di Casa vedono titolo e orari dei tuoi impegni di lavoro, in sola lettura. Mai descrizioni, colleghi o impegni riservati, e non ricevono notifiche.
+              </span>
+              {shareWork && !hasFamily && <span className="mt-1 block text-sm text-warning">Non fai ancora parte di un’agenda di Casa: nessuno vede il tuo lavoro finché non ne crei o raggiungi una.</span>}
+            </span>
+            <Toggle checked={shareWork} onChange={changeShareWork} label="Condividi il mio lavoro con la famiglia" />
+          </label>
+        </Card>
+      )}
 
       <SectionTitle icon={<Globe className="h-4 w-4" />}>Fuso orario</SectionTitle>
       <Card className="p-5">
