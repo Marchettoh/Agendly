@@ -61,6 +61,11 @@ export interface Item extends Omit<ItemDoc, 'startAt' | 'endAt' | 'remindAt' | '
   completedAt: Date | null;
   createdAt: Date | null;
   updatedAt: Date | null;
+  /**
+   * Impegno di lavoro di un familiare che ha scelto di condividerlo con la Casa:
+   * copia in sola lettura (titolo, giorno e orario), mai modificabile da chi la vede.
+   */
+  sharedWork?: { uid: string; name: string; source: string | null };
 }
 
 /** Occorrenza visualizzata (gli elementi ricorrenti vengono espansi nelle viste). */
@@ -99,6 +104,8 @@ export interface UserProfile {
   theme: ThemePref;
   /** Agenda in cui finiscono i nuovi impegni (null = personale) */
   defaultAgendaId?: string | null;
+  /** Mostra i propri impegni di lavoro (solo titolo, giorno e orario) alle agende di Casa */
+  shareWorkWithFamily?: boolean;
   createdAt?: Timestamp;
   updatedAt?: Timestamp;
 }

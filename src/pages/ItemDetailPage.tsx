@@ -128,11 +128,19 @@ export default function ItemDetailPage() {
               {capitalize(formatInTz(item.endAt, timezone, item.endTime ? (item.endDate ? "EEEE d MMMM 'alle' HH:mm" : 'HH:mm') : 'EEEE d MMMM yyyy'))}
             </Row>
           )}
+          {item.sharedWork ? (
+            <Row icon={<SpaceIcon kind="lavoro" className="h-5 w-5" />} label="Lavoro di un familiare">
+              {item.sharedWork.name}
+              {item.sharedWork.source && ` · ${item.sharedWork.source}`}
+              <span className="block text-sm text-slate-500">Condiviso con “{agendaName(item.agendaId)}”: vedi solo titolo, giorno e orario.</span>
+            </Row>
+          ) : (
           <Row icon={<SpaceIcon kind={kind ?? 'personale'} className="h-5 w-5" />} label={kind === 'lavoro' ? 'Spazio Lavoro' : kind === 'casa' ? 'Spazio Casa' : 'Agenda'}>
             {agendaName(item.agendaId) ?? 'Personale'}
             {item.createdByName && <span className="block text-sm text-slate-500">Aggiunto da {item.createdByName}</span>}
             {!kind && <span className="block text-sm text-slate-500">Privato: lo vedi solo tu.</span>}
           </Row>
+          )}
           {kind === 'lavoro' && (
             <>
               {item.visibility !== 'team' && names.length > 0 && (
@@ -174,7 +182,9 @@ export default function ItemDetailPage() {
 
       {!editable && (
         <p className="mb-4 rounded-2xl bg-slate-100 px-4 py-3 text-sm text-slate-600 dark:bg-white/5 dark:text-slate-300">
-          Questo impegno è gestito dal titolare: puoi consultarlo ma non modificarlo.
+          {item.sharedWork
+            ? `È un impegno di lavoro di ${item.sharedWork.name}: puoi consultarlo ma non modificarlo.`
+            : 'Questo impegno è gestito dal titolare: puoi consultarlo ma non modificarlo.'}
         </p>
       )}
 

@@ -35,7 +35,9 @@ export function roleOf(agenda: Agenda, uid: string): MemberRole {
  * categoria: un impegno personale di categoria Lavoro appare nel filtro Lavoro
  * dell'utente ma resta comunque invisibile al titolare.
  */
-export function itemScope(item: Pick<Item, 'agendaId' | 'category'>, agenda: Agenda | undefined): Exclude<Scope, 'tutto'> {
+export function itemScope(item: Pick<Item, 'agendaId' | 'category' | 'sharedWork'>, agenda: Agenda | undefined): Exclude<Scope, 'tutto'> {
+  // Il lavoro di un familiare è informazione di famiglia: sta in Casa, non nel tuo Lavoro.
+  if (item.sharedWork) return 'casa';
   if (item.agendaId) return isWorkSpace(agenda) ? 'lavoro' : 'casa';
   return item.category === 'lavoro' ? 'lavoro' : 'casa';
 }
@@ -58,7 +60,7 @@ export function concernsMe(item: Item, uid: string): boolean {
 
 /** Stessa logica delle regole Firestore per la modifica. */
 export function canEditItem(item: Item, agenda: Agenda | undefined, uid: string | undefined): boolean {
-  if (!uid) return false;
+  if (!uid || item.sharedWork) return false;
   if (!item.agendaId) return true;
   if (!agenda || !agenda.members.includes(uid)) return false;
   if (!isWorkSpace(agenda)) return true;
@@ -68,7 +70,7 @@ export function canEditItem(item: Item, agenda: Agenda | undefined, uid: string 
 
 /** Stessa logica delle regole Firestore per l'eliminazione. */
 export function canDeleteItem(item: Item, agenda: Agenda | undefined, uid: string | undefined): boolean {
-  if (!uid) return false;
+  if (!uid || item.sharedWork) return false;
   if (!item.agendaId) return true;
   if (!agenda || !agenda.members.includes(uid)) return false;
   if (!isWorkSpace(agenda) || isTitolare(agenda, uid)) return true;

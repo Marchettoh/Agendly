@@ -16,6 +16,7 @@ import {
 import { getFirebase } from './firebase';
 import type { Agenda, SpaceKind } from './types';
 import { isWorkSpace } from './spaces';
+import { deleteAllFamilyWork, deleteMemberFamilyWork } from './familyWork';
 
 const db = () => getFirebase().db;
 const agendaRef = (id: string) => doc(db(), 'agendas', id);
@@ -91,6 +92,8 @@ export async function joinAgenda(uid: string, displayName: string, code: string,
  * Negli spazi Lavoro chi esce viene tolto anche dai titolari.
  */
 export async function removeMember(agenda: Agenda, memberUid: string): Promise<void> {
+  // Il lavoro condiviso con la famiglia sparisce insieme al familiare (finché è membro le regole lo consentono).
+  if (!isWorkSpace(agenda)) await deleteMemberFamilyWork(agenda.id, memberUid).catch((e) => console.error('Pulizia lavoro condiviso', e));
   const wasAdmin = (agenda.admins ?? []).includes(memberUid);
   await updateDoc(agendaRef(agenda.id), {
     members: arrayRemove(memberUid),
@@ -127,6 +130,7 @@ export async function regenerateInvite(agenda: Agenda, ownerName: string): Promi
 }
 
 export async function deleteAgenda(agenda: Agenda): Promise<void> {
+  if (!isWorkSpace(agenda)) await deleteAllFamilyWork(agenda.id);
   const items = await getDocs(collection(db(), 'agendas', agenda.id, 'items'));
   for (let i = 0; i < items.docs.length; i += 400) {
     const batch = writeBatch(db());

@@ -4,7 +4,8 @@ import { subscribeAgendaItems, subscribeItems, subscribeWorkItemsForMember } fro
 import { concernsMe, filterByScope, isTitolare, isWorkSpace, itemScope } from '../lib/spaces';
 import { subscribeAgendas } from '../lib/agendas';
 import { subscribeProfile } from '../lib/profile';
-import { DEFAULT_TIMEZONE } from '../lib/time';
+import { DEFAULT_TIMEZONE, todayKey } from '../lib/time';
+import { desiredMirrors, familyWorkItem, subscribeFamilyWork, syncFamilyWork, type FamilyWorkEntry } from '../lib/familyWork';
 import { errorMessage } from '../lib/errors';
 import type { Agenda, Item, Scope, UserProfile } from '../lib/types';
 
@@ -54,6 +55,8 @@ export function DataProvider({ children }: { children: ReactNode }) {
   const { user } = useAuth();
   const [personal, setPersonal] = useState<Item[]>([]);
   const [shared, setShared] = useState<Record<string, Item[]>>({});
+  /** Lavoro condiviso dai familiari, per agenda di Casa (comprese le copie dell'utente stesso) */
+  const [familyWork, setFamilyWork] = useState<Record<string, FamilyWorkEntry[]>>({});
   const [agendas, setAgendas] = useState<Agenda[]>([]);
   const [itemsLoading, setItemsLoading] = useState(true);
   const [profile, setProfile] = useState<UserProfile | null>(null);
@@ -72,6 +75,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
     if (!user) {
       setPersonal([]);
       setShared({});
+      setFamilyWork({});
       setAgendas([]);
       setProfile(null);
       setItemsLoading(true);
@@ -134,6 +138,27 @@ export function DataProvider({ children }: { children: ReactNode }) {
     };
   }, [agendaIds, retryTick, uid]);
 
+  const casaIds = agendas
+    .filter((a) => !a.pending && !isWorkSpace(a))
+    .map((a) => a.id)
+    .join(',');
+  useEffect(() => {
+    if (!casaIds || !uid) {
+      setFamilyWork({});
+      return;
+    }
+    const ids = casaIds.split(',');
+    setFamilyWork((prev) => Object.fromEntries(Object.entries(prev).filter(([id]) => ids.includes(id))));
+    const unsubs = ids.map((id) =>
+      subscribeFamilyWork(
+        id,
+        (list) => setFamilyWork((prev) => ({ ...prev, [id]: list })),
+        (e) => console.error('Lavoro condiviso non disponibile', id, e),
+      ),
+    );
+    return () => unsubs.forEach((u) => u());
+  }, [casaIds, uid]);
+
   const value = useMemo<DataApi>(() => {
     const byAgenda = new Map(agendas.map((a) => [a.id, a]));
     const getAgenda = (id: string | null) => (id ? byAgenda.get(id) : undefined);
@@ -149,7 +174,17 @@ export function DataProvider({ children }: { children: ReactNode }) {
       if (isTitolare(agenda, uid)) teamItems[id] = list;
       sharedMine.push(...(uid ? list.filter((i) => concernsMe(i, uid)) : []));
     }
-    const items = [...personal, ...sharedMine].sort((a, b) => a.startAt.getTime() - b.startAt.getTime());
+    // Lavoro dei familiari: solo di chi è ancora membro, mai le proprie copie (l'originale c'è già).
+    const familyMine = new Map<string, Item>();
+    for (const [id, list] of Object.entries(familyWork)) {
+      const casa = byAgenda.get(id);
+      if (!casa) continue;
+      for (const e of list) {
+        if (e.data.ownerUid === uid || !casa.members.includes(e.data.ownerUid) || familyMine.has(e.id)) continue;
+        familyMine.set(e.id, familyWorkItem(e, casa));
+      }
+    }
+    const items = [...personal, ...sharedMine, ...familyMine.values()].sort((a, b) => a.startAt.getTime() - b.startAt.getTime());
     // getItem trova anche gli impegni dei dipendenti, così il titolare ne apre il dettaglio dalla pagina Team.
     const byId = new Map([...Object.values(teamItems).flat(), ...items].map((i) => [i.id, i]));
     const names = new Map(agendas.map((a) => [a.id, a.name]));
@@ -175,7 +210,34 @@ export function DataProvider({ children }: { children: ReactNode }) {
       error,
       getItem: (id) => byId.get(id),
     };
-  }, [personal, shared, agendas, itemsLoading, profile, error, scope, setScope, uid]);
+  }, [personal, shared, familyWork, agendas, itemsLoading, profile, error, scope, setScope, uid]);
+
+  // Sincronizza le copie del proprio lavoro nelle agende di Casa (o le rimuove se l'opzione è spenta).
+  // Parte solo quando tutto è caricato, altrimenti cancellerebbe copie di impegni non ancora arrivati.
+  const shareWork = !!profile?.shareWorkWithFamily;
+  const ownerName = profile?.displayName || user?.displayName || user?.email?.split('@')[0] || 'Familiare';
+  const ready =
+    !!uid &&
+    !!profile &&
+    !itemsLoading &&
+    agendas.filter((a) => !a.pending).every((a) => a.id in shared) &&
+    (casaIds ? casaIds.split(',').every((id) => id in familyWork) : false);
+  const lastFailure = useRef(0);
+  useEffect(() => {
+    if (!ready || !uid || !casaIds || !navigator.onLine) return;
+    if (Date.now() - lastFailure.current < 60_000) return;
+    const timer = setTimeout(() => {
+      const work = value.items.filter((i) => !i.sharedWork && value.scopeOf(i) === 'lavoro');
+      const desired = shareWork
+        ? desiredMirrors(work, uid, ownerName, (i) => (i.agendaId ? (value.getAgenda(i.agendaId)?.name ?? null) : null), todayKey(value.timezone))
+        : new Map();
+      syncFamilyWork(casaIds.split(','), desired, familyWork, uid).catch((e) => {
+        lastFailure.current = Date.now();
+        console.error('Sincronizzazione lavoro condiviso non riuscita', e);
+      });
+    }, 1500);
+    return () => clearTimeout(timer);
+  }, [ready, uid, casaIds, shareWork, ownerName, value, familyWork]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
