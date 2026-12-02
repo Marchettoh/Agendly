@@ -72,6 +72,7 @@ export function ItemCard({ occurrence, timezone, onToggle, onMove, showDate, bus
           )}
         </div>
         <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500 dark:text-slate-400">
+          {item.familyShare && <SpaceBadge kind="lavoro" label={`Lavoro di ${item.familyShare.ownerName}`} />}
           {sharedName && <SpaceBadge kind={spaceKind(agenda)} label={item.visibility === 'team' ? `${sharedName} · team` : sharedName} />}
           {showAssignees && (
             <span className="inline-flex items-center gap-1 font-medium text-slate-600 dark:text-slate-300">

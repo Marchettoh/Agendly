@@ -253,3 +253,60 @@ describe('Firestore rules', () => {
     await assertFails(setDoc(doc(env.authenticatedContext('bob').firestore(), 'agendas/fam/avvisi/i2'), { createdBy: 'bob', status: 'inviato' }));
   });
 });
+
+describe('Lavoro condiviso con la famiglia', () => {
+  const casa = { name: 'Casa', kind: 'casa', ownerId: 'marco', members: ['marco', 'anna'], memberNames: { marco: 'Marco', anna: 'Anna' }, inviteCode: 'c'.repeat(32) };
+  const lavoro = {
+    name: 'Officina',
+    kind: 'lavoro',
+    ownerId: 'tito',
+    members: ['tito', 'marco'],
+    admins: ['tito'],
+    memberNames: { tito: 'Tito', marco: 'Marco' },
+    inviteCode: 'l'.repeat(32),
+  };
+  const seed = () =>
+    env.withSecurityRulesDisabled(async (ctx) => {
+      const db = ctx.firestore();
+      await setDoc(doc(db, 'agendas/casa'), casa);
+      await setDoc(doc(db, 'agendas/lavoro'), lavoro);
+      await setDoc(doc(db, 'familyShares/marco'), { viewers: ['anna'], name: 'Marco' });
+      await setDoc(doc(db, 'familyShares/marco/lavoro/lavoro__1'), { title: 'Turno', date: '2026-12-03' });
+    });
+
+  it('l’interruttore nel profilo accetta solo vero/falso', async () => {
+    const db = env.authenticatedContext('marco').firestore();
+    await assertSucceeds(setDoc(doc(db, 'users/marco'), { displayName: 'Marco', shareWorkWithFamily: true }));
+    await assertSucceeds(updateDoc(doc(db, 'users/marco'), { shareWorkWithFamily: false }));
+    await assertFails(updateDoc(doc(db, 'users/marco'), { shareWorkWithFamily: 'si' }));
+  });
+
+  it('i familiari leggono la condivisione, nessun altro; nessuno la scrive dal client', async () => {
+    await seed();
+    const anna = env.authenticatedContext('anna').firestore();
+    const tito = env.authenticatedContext('tito').firestore();
+    const marco = env.authenticatedContext('marco').firestore();
+    await assertSucceeds(getDocs(query(collection(anna, 'familyShares'), where('viewers', 'array-contains', 'anna'))));
+    await assertSucceeds(getDocs(collection(anna, 'familyShares/marco/lavoro')));
+    await assertSucceeds(getDocs(collection(marco, 'familyShares/marco/lavoro')));
+    await assertFails(getDocs(collection(tito, 'familyShares/marco/lavoro')));
+    await assertFails(getDoc(doc(tito, 'familyShares/marco')));
+    await assertFails(setDoc(doc(anna, 'familyShares/marco/lavoro/x'), { title: 'x' }));
+    await assertFails(updateDoc(doc(marco, 'familyShares/marco'), { viewers: ['anna', 'tito'] }));
+    // La famiglia continua a non poter leggere lo spazio Lavoro.
+    await assertFails(getDocs(collection(anna, 'agendas/lavoro/items')));
+  });
+
+  it('riservato: solo negli spazi Lavoro e il dipendente non lo toglie a un impegno del titolare', async () => {
+    await seed();
+    const marco = env.authenticatedContext('marco').firestore();
+    const tito = env.authenticatedContext('tito').firestore();
+    await assertFails(setDoc(doc(marco, 'agendas/casa/items/1'), item({ createdBy: 'marco', riservato: true })));
+    await assertFails(setDoc(doc(marco, 'users/marco/items/1'), item({ riservato: true })));
+    await assertSucceeds(setDoc(doc(marco, 'agendas/lavoro/items/mio'), item({ createdBy: 'marco', assignees: ['marco'], visibility: 'assegnati', riservato: true })));
+    await assertSucceeds(updateDoc(doc(marco, 'agendas/lavoro/items/mio'), { riservato: false }));
+    await assertSucceeds(setDoc(doc(tito, 'agendas/lavoro/items/dato'), item({ createdBy: 'tito', assignees: ['marco'], visibility: 'assegnati', riservato: true })));
+    await assertFails(updateDoc(doc(marco, 'agendas/lavoro/items/dato'), { riservato: false }));
+    await assertSucceeds(updateDoc(doc(marco, 'agendas/lavoro/items/dato'), { status: 'completato' }));
+  });
+});

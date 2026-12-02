@@ -95,6 +95,10 @@ agendas/{id}/items/{itemId}   solo negli spazi Lavoro
 
 Nell'app: filtro **Tutto / Casa / Lavoro** in Oggi e Agenda, pagina **Team** per i titolari (settimana per dipendente, ritardi, assegnazione), gestione ruoli in *Impostazioni → Casa e Lavoro*. Un dipendente legge lo spazio Lavoro con due query (`assignees array-contains uid` e `visibility == 'team'`), le uniche che le regole gli consentono.
 
+### Lavoro condiviso con la famiglia (facoltativo)
+
+Di default la famiglia non vede nulla del lavoro. Ogni utente può attivare in *Impostazioni → Casa e Lavoro* l'interruttore **Condividi il mio lavoro con la famiglia** (`users/{uid}.shareWorkWithFamily`). Da quel momento le Cloud Functions `shareWorkItemWithFamily`, `shareWorkOnProfileChange` e `shareWorkOnMembershipChange` (europe-west8) tengono in `familyShares/{uid}/lavoro/{agendaId__itemId}` una copia ridotta dei suoi impegni di lavoro: titolo, orari, ricorrenza e stato, senza descrizione, priorità, colleghi o nome dell'azienda. La leggono solo i familiari elencati in `familyShares/{uid}.viewers` (membri delle sue agende di Casa); nessuno la scrive dal client. Gli impegni con `riservato: true` non vengono mai condivisi. Spegnendo l'interruttore le copie vengono cancellate. La famiglia non riceve notifiche per questi impegni.
+
 ## Sito vetrina e ingresso nell'app
 
 La radice del dominio (`/`) è il **sito vetrina** statico di Agendly; la web app vive in `app.html` e risponde a tutte le altre rotte.

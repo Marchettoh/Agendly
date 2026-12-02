@@ -46,6 +46,8 @@ export interface ItemDoc {
   assignees?: string[];
   /** Solo negli spazi Lavoro: 'assegnati' = solo assegnatari e titolari, 'team' = tutta l'azienda */
   visibility?: WorkVisibility;
+  /** Solo negli spazi Lavoro: mai mostrato alla famiglia di chi condivide il proprio lavoro */
+  riservato?: boolean;
   completedAt: Timestamp | null;
   createdAt: Timestamp;
   updatedAt: Timestamp;
@@ -61,6 +63,8 @@ export interface Item extends Omit<ItemDoc, 'startAt' | 'endAt' | 'remindAt' | '
   completedAt: Date | null;
   createdAt: Date | null;
   updatedAt: Date | null;
+  /** Impegno di lavoro di un familiare che lo condivide con la famiglia: sola lettura */
+  familyShare?: { ownerUid: string; ownerName: string };
 }
 
 /** Occorrenza visualizzata (gli elementi ricorrenti vengono espansi nelle viste). */
@@ -99,6 +103,8 @@ export interface UserProfile {
   theme: ThemePref;
   /** Agenda in cui finiscono i nuovi impegni (null = personale) */
   defaultAgendaId?: string | null;
+  /** Fa vedere i propri impegni di lavoro (non riservati) ai familiari. Assente = spento */
+  shareWorkWithFamily?: boolean;
   createdAt?: Timestamp;
   updatedAt?: Timestamp;
 }

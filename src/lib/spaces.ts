@@ -35,7 +35,9 @@ export function roleOf(agenda: Agenda, uid: string): MemberRole {
  * categoria: un impegno personale di categoria Lavoro appare nel filtro Lavoro
  * dell'utente ma resta comunque invisibile al titolare.
  */
-export function itemScope(item: Pick<Item, 'agendaId' | 'category'>, agenda: Agenda | undefined): Exclude<Scope, 'tutto'> {
+export function itemScope(item: Pick<Item, 'agendaId' | 'category' | 'familyShare'>, agenda: Agenda | undefined): Exclude<Scope, 'tutto'> {
+  // Il lavoro condiviso da un familiare fa parte della vita di casa di chi lo guarda.
+  if (item.familyShare) return 'casa';
   if (item.agendaId) return isWorkSpace(agenda) ? 'lavoro' : 'casa';
   return item.category === 'lavoro' ? 'lavoro' : 'casa';
 }
@@ -58,7 +60,7 @@ export function concernsMe(item: Item, uid: string): boolean {
 
 /** Stessa logica delle regole Firestore per la modifica. */
 export function canEditItem(item: Item, agenda: Agenda | undefined, uid: string | undefined): boolean {
-  if (!uid) return false;
+  if (!uid || item.familyShare) return false;
   if (!item.agendaId) return true;
   if (!agenda || !agenda.members.includes(uid)) return false;
   if (!isWorkSpace(agenda)) return true;
@@ -68,7 +70,7 @@ export function canEditItem(item: Item, agenda: Agenda | undefined, uid: string 
 
 /** Stessa logica delle regole Firestore per l'eliminazione. */
 export function canDeleteItem(item: Item, agenda: Agenda | undefined, uid: string | undefined): boolean {
-  if (!uid) return false;
+  if (!uid || item.familyShare) return false;
   if (!item.agendaId) return true;
   if (!agenda || !agenda.members.includes(uid)) return false;
   if (!isWorkSpace(agenda) || isTitolare(agenda, uid)) return true;
@@ -92,6 +94,12 @@ export const SCOPE_LABELS: Record<Scope, string> = {
   casa: 'Casa',
   lavoro: 'Lavoro',
 };
+
+/** Può segnare un impegno di lavoro come riservato (mai alla famiglia): titolare o chi l'ha creato. */
+export function canSetRiservato(item: Pick<Item, 'createdBy'> | undefined, agenda: Agenda | undefined, uid: string | undefined): boolean {
+  if (!uid || !isWorkSpace(agenda)) return false;
+  return isTitolare(agenda, uid) || !item || item.createdBy === uid;
+}
 
 /** Nomi leggibili degli assegnatari ("Mario, Giulia"). */
 export function assigneeNames(item: Item, agenda: Agenda | undefined, uid?: string): string[] {
