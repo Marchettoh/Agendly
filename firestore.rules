@@ -38,7 +38,7 @@ service cloud.firestore {
       return d.keys().hasOnly([
           'type', 'title', 'description', 'date', 'time', 'timezone', 'startAt', 'category', 'priority',
           'status', 'reminderMinutes', 'remindAt', 'recurrence', 'anchorDate', 'endDate', 'endTime', 'endAt',
-          'createdBy', 'createdByName', 'assignees', 'visibility', 'completedAt', 'createdAt', 'updatedAt'
+          'createdBy', 'createdByName', 'assignees', 'visibility', 'source', 'completedAt', 'createdAt', 'updatedAt'
         ])
         && d.keys().hasAll(['type', 'title', 'date', 'timezone', 'startAt', 'category', 'priority', 'status', 'recurrence'])
         && d.type in ['evento', 'attivita', 'promemoria']
@@ -62,7 +62,9 @@ service cloud.firestore {
         && (!('reminderMinutes' in d) || d.reminderMinutes == null
             || (d.reminderMinutes is int && d.reminderMinutes > 0 && d.reminderMinutes <= 525600))
         && (!('remindAt' in d) || isNullOrTimestamp(d.remindAt))
-        && (!('completedAt' in d) || isNullOrTimestamp(d.completedAt));
+        && (!('completedAt' in d) || isNullOrTimestamp(d.completedAt))
+        // App esterne collegate che possono creare impegni (es. il gestionale Frame Lab)
+        && (!('source' in d) || d.source in ['framelab']);
     }
 
     match /users/{uid} {
