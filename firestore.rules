@@ -1,0 +1,305 @@
+rules_version = '2';
+
+// Agendly: ogni utente legge e scrive solo i propri documenti sotto /users/{uid}
+// (agenda personale: privata, nessun altro può leggerla).
+// Le agende condivise (/agendas/{id}) sono di due tipi:
+//  - Casa (kind 'casa' o assente): tutti i familiari vedono e modificano tutto.
+//  - Lavoro (kind 'lavoro'): i titolari (admins) vedono tutti gli impegni di lavoro;
+//    un dipendente vede solo quelli assegnati a lui o pubblicati per tutto il team.
+// Un titolare non è membro delle agende di Casa dei dipendenti, quindi non può
+// leggerne gli impegni; i familiari non sono membri dello spazio Lavoro.
+// Si entra in un'agenda solo conoscendo il codice di invito. Tutto il resto è negato.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(uid) {
+      return signedIn() && request.auth.uid == uid;
+    }
+
+    function isNullOrTimestamp(v) {
+      return v == null || v is timestamp;
+    }
+
+    function validProfile(d) {
+      return d.keys().hasOnly(['displayName', 'email', 'timezone', 'notificationsEnabled', 'theme', 'defaultAgendaId', 'createdAt', 'updatedAt'])
+        && (!('defaultAgendaId' in d) || d.defaultAgendaId == null || (d.defaultAgendaId is string && d.defaultAgendaId.size() <= 64))
+        && (!('displayName' in d) || (d.displayName is string && d.displayName.size() <= 80))
+        && (!('email' in d) || (d.email is string && d.email.size() <= 254))
+        && (!('timezone' in d) || (d.timezone is string && d.timezone.size() > 0 && d.timezone.size() <= 64))
+        && (!('notificationsEnabled' in d) || d.notificationsEnabled is bool)
+        && (!('theme' in d) || d.theme in ['system', 'light', 'dark']);
+    }
+
+    function validItem(d) {
+      return d.keys().hasOnly([
+          'type', 'title', 'description', 'date', 'time', 'timezone', 'startAt', 'category', 'priority',
+          'status', 'reminderMinutes', 'remindAt', 'recurrence', 'anchorDate', 'endDate', 'endTime', 'endAt',
+          'createdBy', 'createdByName', 'assignees', 'visibility', 'completedAt', 'createdAt', 'updatedAt'
+        ])
+        && d.keys().hasAll(['type', 'title', 'date', 'timezone', 'startAt', 'category', 'priority', 'status', 'recurrence'])
+        && d.type in ['evento', 'attivita', 'promemoria']
+        && d.title is string && d.title.size() > 0 && d.title.size() <= 140
+        && (!('description' in d) || (d.description is string && d.description.size() <= 2000))
+        && d.date is string && d.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && (!('time' in d) || d.time == null || (d.time is string && d.time.matches('^[0-2][0-9]:[0-5][0-9]$')))
+        && d.timezone is string && d.timezone.size() > 0 && d.timezone.size() <= 64
+        && d.startAt is timestamp
+        && d.category in ['lavoro', 'personale', 'famiglia', 'acquisti', 'salute', 'altro']
+        && d.priority in ['bassa', 'media', 'alta', 'urgente']
+        && d.status in ['da_fare', 'in_corso', 'completato', 'rinviato']
+        && d.recurrence in ['none', 'daily', 'weekly', 'monthly']
+        && (!('anchorDate' in d) || (d.anchorDate is string && d.anchorDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')))
+        && (!('endDate' in d) || d.endDate == null
+            || (d.endDate is string && d.endDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') && d.endDate >= d.date))
+        && (!('endTime' in d) || d.endTime == null || (d.endTime is string && d.endTime.matches('^[0-2][0-9]:[0-5][0-9]$')))
+        && (!('endAt' in d) || isNullOrTimestamp(d.endAt))
+        && (!('createdBy' in d) || d.createdBy is string)
+        && (!('createdByName' in d) || (d.createdByName is string && d.createdByName.size() <= 80))
+        && (!('reminderMinutes' in d) || d.reminderMinutes == null
+            || (d.reminderMinutes is int && d.reminderMinutes > 0 && d.reminderMinutes <= 525600))
+        && (!('remindAt' in d) || isNullOrTimestamp(d.remindAt))
+        && (!('completedAt' in d) || isNullOrTimestamp(d.completedAt));
+    }
+
+    // Lista veloce da spuntare ("Da fare oggi" e "Spesa"). Collezione separata da items:
+    // nessun promemoria, nessun avviso push agli altri membri.
+    function validListEntry(d) {
+      return d.keys().hasOnly(['text', 'list', 'date', 'done', 'createdBy', 'createdByName', 'doneBy', 'doneByName', 'doneAt', 'createdAt', 'updatedAt'])
+        && d.keys().hasAll(['text', 'list', 'done', 'createdBy'])
+        && d.text is string && d.text.size() > 0 && d.text.size() <= 140
+        && d.list in ['oggi', 'spesa']
+        && (
+          (d.list == 'oggi' && d.get('date', null) is string && d.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$'))
+          || (d.list == 'spesa' && d.get('date', null) == null)
+        )
+        && d.done is bool
+        && d.createdBy is string
+        && (!('createdByName' in d) || (d.createdByName is string && d.createdByName.size() <= 80))
+        && (!('doneByName' in d) || d.doneByName == null || (d.doneByName is string && d.doneByName.size() <= 80))
+        && (!('doneAt' in d) || isNullOrTimestamp(d.doneAt))
+        // Chi spunta firma con il proprio uid; togliendo la spunta il campo si azzera.
+        && (d.done ? d.get('doneBy', null) is string : d.get('doneBy', null) == null);
+    }
+
+    function validListCreate(d) {
+      return validListEntry(d) && d.createdBy == request.auth.uid && d.done == false;
+    }
+
+    function validListUpdate(before, after) {
+      return validListEntry(after)
+        && after.createdBy == before.createdBy
+        && after.get('createdAt', null) == before.get('createdAt', null)
+        && after.list == before.list
+        && (after.get('doneBy', null) == before.get('doneBy', null) || after.get('doneBy', null) in [null, request.auth.uid]);
+    }
+
+    match /users/{uid} {
+      allow get: if isOwner(uid);
+      allow list: if false;
+      allow create, update: if isOwner(uid) && validProfile(request.resource.data);
+      allow delete: if isOwner(uid);
+
+      match /items/{itemId} {
+        allow read: if isOwner(uid);
+        allow create: if isOwner(uid) && validItem(request.resource.data) && noWorkFields(request.resource.data);
+        allow update: if isOwner(uid) && validItem(request.resource.data) && noWorkFields(request.resource.data)
+          && request.resource.data.get('createdAt', null) == resource.data.get('createdAt', null);
+        allow delete: if isOwner(uid);
+      }
+
+      match /lista/{entryId} {
+        allow read, delete: if isOwner(uid);
+        allow create: if isOwner(uid) && validListCreate(request.resource.data);
+        allow update: if isOwner(uid) && validListUpdate(resource.data, request.resource.data);
+      }
+
+      match /fcmTokens/{tokenId} {
+        allow read, delete: if isOwner(uid);
+        allow create, update: if isOwner(uid)
+          && request.resource.data.keys().hasOnly(['token', 'userAgent', 'createdAt', 'lastSeenAt'])
+          && request.resource.data.token == tokenId
+          && request.resource.data.token is string && request.resource.data.token.size() < 1024;
+      }
+    }
+
+    function agendaPath(agendaId) {
+      return /databases/$(database)/documents/agendas/$(agendaId);
+    }
+
+    function agendaOf(agendaId) {
+      return get(agendaPath(agendaId)).data;
+    }
+
+    function isWork(a) {
+      return a.get('kind', 'casa') == 'lavoro';
+    }
+
+    function isMemberOf(a) {
+      return signedIn() && request.auth.uid in a.members;
+    }
+
+    // Titolare: solo negli spazi Lavoro. Il fondatore è sempre tra gli admins.
+    function isTitolareOf(a) {
+      return isMemberOf(a) && isWork(a) && request.auth.uid in a.get('admins', []);
+    }
+
+    // Chi gestisce nome, invito e membri: il fondatore o, negli spazi Lavoro, un titolare.
+    function isManagerOf(a) {
+      return signedIn() && (request.auth.uid == a.ownerId || isTitolareOf(a));
+    }
+
+    function noWorkFields(d) {
+      return !('assignees' in d) && !('visibility' in d);
+    }
+
+    // Campi obbligatori degli impegni di lavoro: assegnatari (membri dello spazio) e visibilità.
+    function validWorkFields(a, d) {
+      return d.get('assignees', null) is list && d.assignees.size() > 0 && d.assignees.size() <= 50
+        && a.members.hasAll(d.assignees)
+        && d.visibility in ['assegnati', 'team'];
+    }
+
+    function canReadItem(a, d) {
+      return isMemberOf(a) && (
+        !isWork(a)
+        || isTitolareOf(a)
+        || request.auth.uid in d.assignees
+        || d.visibility == 'team'
+      );
+    }
+
+    function canCreateItem(a, d) {
+      return isMemberOf(a) && d.createdBy == request.auth.uid && (
+        (!isWork(a) && noWorkFields(d))
+        || (isWork(a) && validWorkFields(a, d) && (
+          isTitolareOf(a)
+          // Un dipendente aggiunge impegni di lavoro solo per sé, non per il team.
+          || (d.assignees == [request.auth.uid] && d.visibility == 'assegnati')
+        ))
+      );
+    }
+
+    function canUpdateItem(a, before, after) {
+      return isMemberOf(a)
+        && after.get('createdAt', null) == before.get('createdAt', null)
+        && after.get('createdBy', null) == before.get('createdBy', null)
+        && (
+          (!isWork(a) && noWorkFields(after))
+          || (isWork(a) && validWorkFields(a, after) && (
+            isTitolareOf(a)
+            // Il dipendente gestisce gli impegni assegnati a lui ma non li riassegna né li rende pubblici.
+            || (request.auth.uid in before.assignees
+              && before.visibility == 'assegnati'
+              && after.assignees == before.assignees
+              && after.visibility == before.visibility)
+          ))
+        );
+    }
+
+    function canDeleteItem(a, d) {
+      return isMemberOf(a) && (
+        !isWork(a)
+        || isTitolareOf(a)
+        || (d.createdBy == request.auth.uid && d.assignees == [request.auth.uid])
+      );
+    }
+
+    function validAgenda(d) {
+      return d.keys().hasOnly(['name', 'kind', 'ownerId', 'members', 'admins', 'memberNames', 'inviteCode', 'joinCode', 'createdAt', 'updatedAt'])
+        && d.name is string && d.name.size() > 0 && d.name.size() <= 60
+        && d.ownerId is string && d.members is list && d.ownerId in d.members
+        && d.memberNames is map
+        && d.inviteCode is string && d.inviteCode.size() >= 16
+        && (
+          (d.get('kind', 'casa') == 'casa' && !('admins' in d) && d.members.size() <= 20)
+          || (d.get('kind', 'casa') == 'lavoro'
+            && d.get('admins', null) is list && d.ownerId in d.admins && d.members.hasAll(d.admins)
+            && d.members.size() <= 100)
+        );
+    }
+
+    function onlyOwnMemberEntry(uid) {
+      return request.resource.data.memberNames.diff(resource.data.memberNames).affectedKeys().hasOnly([uid]);
+    }
+
+    match /agendas/{agendaId} {
+      allow read: if signedIn() && request.auth.uid in resource.data.members;
+      allow create: if signedIn() && validAgenda(request.resource.data)
+        && request.resource.data.ownerId == request.auth.uid
+        && request.resource.data.members == [request.auth.uid]
+        && request.resource.data.get('admins', [request.auth.uid]) == [request.auth.uid];
+      allow update: if signedIn() && validAgenda(request.resource.data)
+        && request.resource.data.ownerId == resource.data.ownerId
+        // Il tipo (Casa/Lavoro) non cambia mai: impedisce di trasformare una famiglia in azienda.
+        && request.resource.data.get('kind', 'casa') == resource.data.get('kind', 'casa')
+        && (
+          // Il fondatore gestisce nome, membri, titolari e link di invito.
+          request.auth.uid == resource.data.ownerId
+          // Un titolare gestisce nome, link e rimuove dipendenti, ma non aggiunge
+          // nessuno di sua iniziativa e non cambia i titolari.
+          || (isTitolareOf(resource.data)
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'members', 'memberNames', 'inviteCode', 'updatedAt'])
+            && resource.data.members.hasAll(request.resource.data.members))
+          // Ingresso: ci si aggiunge da soli presentando il codice di invito.
+          || (!(request.auth.uid in resource.data.members)
+            && request.resource.data.joinCode == resource.data.inviteCode
+            && request.resource.data.members == resource.data.members.concat([request.auth.uid])
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['members', 'memberNames', 'joinCode', 'updatedAt'])
+            && onlyOwnMemberEntry(request.auth.uid))
+          // Uscita: un membro si rimuove da solo (anche dai titolari, se lo era).
+          || (request.auth.uid in resource.data.members
+            && request.resource.data.members == resource.data.members.removeAll([request.auth.uid])
+            && request.resource.data.get('admins', []) == resource.data.get('admins', []).removeAll([request.auth.uid])
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['members', 'memberNames', 'admins', 'updatedAt'])
+            && onlyOwnMemberEntry(request.auth.uid))
+        );
+      allow delete: if signedIn() && request.auth.uid == resource.data.ownerId;
+
+      match /items/{itemId} {
+        allow read: if canReadItem(agendaOf(agendaId), resource.data);
+        allow create: if validItem(request.resource.data) && canCreateItem(agendaOf(agendaId), request.resource.data);
+        allow update: if validItem(request.resource.data) && canUpdateItem(agendaOf(agendaId), resource.data, request.resource.data);
+        allow delete: if canDeleteItem(agendaOf(agendaId), resource.data);
+      }
+
+      // Lista da fare / spesa: solo negli spazi Casa, condivisa tra tutti i familiari.
+      match /lista/{entryId} {
+        allow read, delete: if isMemberOf(agendaOf(agendaId)) && !isWork(agendaOf(agendaId));
+        allow create: if isMemberOf(agendaOf(agendaId)) && !isWork(agendaOf(agendaId)) && validListCreate(request.resource.data);
+        allow update: if isMemberOf(agendaOf(agendaId)) && !isWork(agendaOf(agendaId)) && validListUpdate(resource.data, request.resource.data);
+      }
+
+      // Esito dell'avviso "nuovo impegno" scritto dalla Cloud Function: lo legge solo chi ha creato l'impegno.
+      match /avvisi/{itemId} {
+        allow get: if signedIn() && resource.data.createdBy == request.auth.uid;
+        allow list, write: if false;
+      }
+    }
+
+    function isManagerAfter(agendaId) {
+      return getAfter(agendaPath(agendaId)).data.ownerId == request.auth.uid
+        || (getAfter(agendaPath(agendaId)).data.get('kind', 'casa') == 'lavoro'
+          && request.auth.uid in getAfter(agendaPath(agendaId)).data.get('admins', []));
+    }
+
+    // Anteprima dell'invito: leggibile solo conoscendo il codice (niente elenco).
+    match /agendaInvites/{code} {
+      allow get: if signedIn();
+      allow list: if false;
+      allow create, update: if signedIn()
+        && request.resource.data.keys().hasOnly(['agendaId', 'name', 'ownerName', 'kind'])
+        && (!('kind' in request.resource.data) || request.resource.data.kind in ['casa', 'lavoro'])
+        && isManagerAfter(request.resource.data.agendaId)
+        && getAfter(agendaPath(request.resource.data.agendaId)).data.inviteCode == code;
+      allow delete: if signedIn() && isManagerOf(agendaOf(resource.data.agendaId));
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
