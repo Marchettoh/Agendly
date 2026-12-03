@@ -6,6 +6,7 @@ import { ItemCard } from '../components/ItemCard';
 import { UrgentBanner } from '../components/UrgentBanner';
 import { MoveSheet } from '../components/MoveSheet';
 import { ScopeSwitch } from '../components/Spaces';
+import { ListaCard } from '../components/ListaCard';
 import { EmptyState } from '../components/ui/EmptyState';
 import { PageLoader } from '../components/ui/Spinner';
 import { Button } from '../components/ui/Button';
@@ -88,6 +89,8 @@ export default function TodayPage() {
           <span className="font-semibold text-brand">Attiva</span>
         </Link>
       )}
+
+      {scope !== 'lavoro' && <ListaCard />}
 
       {itemsLoading ? (
         <PageLoader />
