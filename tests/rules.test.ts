@@ -252,4 +252,10 @@ describe('Firestore rules', () => {
     await assertFails(getDoc(doc(env.authenticatedContext('bob').firestore(), 'agendas/fam/avvisi/assente')));
     await assertFails(setDoc(doc(env.authenticatedContext('bob').firestore(), 'agendas/fam/avvisi/i2'), { createdBy: 'bob', status: 'inviato' }));
   });
+  it('un impegno può indicare come origine solo un’app collegata nota (Frame Lab)', async () => {
+    const db = env.authenticatedContext('alice').firestore();
+    await assertSucceeds(setDoc(doc(db, 'users/alice/items/fl'), item({ source: 'framelab' })));
+    await assertSucceeds(updateDoc(doc(db, 'users/alice/items/fl'), { title: 'Modificato in Agendly' }));
+    await assertFails(setDoc(doc(db, 'users/alice/items/x'), item({ source: 'altro' })));
+  });
 });

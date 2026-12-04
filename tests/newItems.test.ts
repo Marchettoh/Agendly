@@ -1,7 +1,7 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { initializeApp, deleteApp } from '../functions/node_modules/firebase-admin/lib/app/index.js';
 import { getFirestore, Timestamp } from '../functions/node_modules/firebase-admin/lib/firestore/index.js';
-import { buildNewItemMessage, newItemRecipients, notifyNewItem } from '../functions/src/newItems';
+import { buildNewItemMessage, newItemRecipients, notifyExternalPersonalItem, notifyNewItem } from '../functions/src/newItems';
 
 process.env.FIRESTORE_EMULATOR_HOST ??= '127.0.0.1:8080';
 const app = initializeApp({ projectId: 'demo-agendly' }, 'new-items-test');
@@ -100,3 +100,35 @@ describe('notifyNewItem', () => {
     expect(m.tag).toBe('nuovo-x');
   });
 });
+
+describe('impegni creati dal gestionale Frame Lab', () => {
+  it('nello spazio Lavoro avvisa anche chi lo ha creato, ma non i familiari', async () => {
+    await db.doc('agendas/fl').set({ name: 'Frame Lab', kind: 'lavoro', ownerId: 'marco', admins: ['marco'], members: ['marco'], memberNames: { marco: 'Marco' }, inviteCode: 'x' });
+    await db.doc('agendas/fam').set({ name: 'Family', ownerId: 'marco', members: ['marco', 'mati'], memberNames: {}, inviteCode: 'y' });
+    await db.doc('users/marco/fcmTokens/tm').set({ token: 'tm' });
+    await db.doc('users/mati/fcmTokens/tt').set({ token: 'tt' });
+    const send = okSend();
+    const r = await notifyNewItem(db, { sendEachForMulticast: send } as never, 'fl', 'f1', { ...item, createdBy: 'marco', createdByName: 'Marco', assignees: ['marco'], visibility: 'assegnati', source: 'framelab' });
+    expect(r?.delivered).toEqual(['marco']);
+    const sent = send.mock.calls.map((c) => c[0] as unknown as Sent);
+    expect(sent.flatMap((c) => c.tokens)).toEqual(['tm']);
+    expect(sent[0].data.body).toContain('Hai aggiunto un impegno da Frame Lab in Frame Lab');
+  });
+
+  it('impegni creati nell’app Agendly: chi li crea non riceve l’avviso', () => {
+    expect(newItemRecipients({ kind: 'lavoro', members: ['marco'], admins: ['marco'] }, { createdBy: 'marco', assignees: ['marco'], visibility: 'assegnati' })).toEqual([]);
+  });
+
+  it('agenda personale: avviso al proprietario solo se l’impegno arriva da Frame Lab', async () => {
+    await db.doc('users/marco/fcmTokens/tm').set({ token: 'tm' });
+    const send = okSend();
+    expect(await notifyExternalPersonalItem(db, { sendEachForMulticast: send } as never, 'marco', 'p0', item)).toBeNull();
+    const r = await notifyExternalPersonalItem(db, { sendEachForMulticast: send } as never, 'marco', 'p1', { ...item, createdBy: undefined, source: 'framelab' });
+    expect(r?.delivered).toEqual(['marco']);
+    expect(send).toHaveBeenCalledTimes(1);
+    expect((send.mock.calls[0][0] as unknown as Sent).data.body).toContain('Hai aggiunto un impegno da Frame Lab');
+    await notifyExternalPersonalItem(db, { sendEachForMulticast: send } as never, 'marco', 'p1', { ...item, source: 'framelab' });
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+});
+

@@ -1,6 +1,6 @@
 import { formatInTimeZone } from 'date-fns-tz';
 import { it } from 'date-fns/locale';
-import { FieldValue, type Firestore } from 'firebase-admin/firestore';
+import { FieldValue, type DocumentReference, type Firestore } from 'firebase-admin/firestore';
 import type { Messaging } from 'firebase-admin/messaging';
 
 export interface NewItemData {
@@ -18,6 +18,15 @@ export interface NewItemData {
   createdByName?: string;
   assignees?: string[];
   visibility?: 'assegnati' | 'team';
+  /** Impegno creato da un'app esterna collegata (es. il gestionale Frame Lab) */
+  source?: string;
+}
+
+/** App esterne che possono creare impegni: chi li crea lì riceve l'avviso sul telefono. */
+export const EXTERNAL_SOURCES: Record<string, string> = { framelab: 'Frame Lab' };
+
+export function externalSourceName(item: Pick<NewItemData, 'source'>): string | null {
+  return (item.source && EXTERNAL_SOURCES[item.source]) || null;
 }
 
 export interface AgendaData {
@@ -39,7 +48,7 @@ const INVALID_TOKEN_CODES = new Set([
  * e, se l'impegno è pubblicato per il team, tutta l'azienda. Gli impegni riservati di un dipendente
  * non arrivano ai colleghi, coerentemente con firestore.rules.
  */
-export function newItemRecipients(agenda: AgendaData, item: Pick<NewItemData, 'createdBy' | 'assignees' | 'visibility'>): string[] {
+export function newItemRecipients(agenda: AgendaData, item: Pick<NewItemData, 'createdBy' | 'assignees' | 'visibility' | 'source'>): string[] {
   const members = agenda.members ?? [];
   let visible: string[];
   if (agenda.kind !== 'lavoro' || item.visibility === 'team') visible = members;
@@ -47,6 +56,8 @@ export function newItemRecipients(agenda: AgendaData, item: Pick<NewItemData, 'c
     const allowed = new Set([...(agenda.admins ?? []), ...(item.assignees ?? [])]);
     visible = members.filter((uid) => allowed.has(uid));
   }
+  // Creato dall'app Agendly: chi lo crea lo sa già. Creato da un'app esterna: avvisa anche lui.
+  if (externalSourceName(item as Pick<NewItemData, 'source'>)) return visible;
   return visible.filter((uid) => uid !== item.createdBy);
 }
 
@@ -66,10 +77,16 @@ export function buildNewItemMessage(itemId: string, item: NewItemData, agendaNam
     when = when.charAt(0).toUpperCase() + when.slice(1);
   }
   const author = item.createdByName?.trim() || 'Un membro';
+  const ext = externalSourceName(item);
+  const where = agendaName ? ` in ${agendaName}` : '';
+  const who =
+    ext && (!item.createdBy || uid === item.createdBy)
+      ? `Hai aggiunto un impegno da ${ext}${where}`
+      : `${author} ha aggiunto un impegno${where}${ext ? ` (da ${ext})` : ''}`;
   return {
     kind: 'nuovo',
     title: `Nuovo impegno · ${item.title}`,
-    body: [`${author} ha aggiunto un impegno${agendaName ? ` in ${agendaName}` : ''}`, when, item.description?.slice(0, 120) ?? '']
+    body: [who, when, item.description?.slice(0, 120) ?? '']
       .filter(Boolean)
       .join('\n'),
     itemTitle: item.title,
@@ -92,18 +109,16 @@ export interface DeliveryReport {
   sent: number;
 }
 
-/**
- * Invia l'avviso urgente di un nuovo impegno a tutti i destinatari e salva l'esito in
- * agendas/{agendaId}/avvisi/{itemId} (leggibile da chi ha creato l'impegno).
- * Il documento fa anche da lucchetto: se il trigger viene ripetuto l'avviso non parte due volte.
- */
-export async function notifyNewItem(db: Firestore, messaging: Messaging, agendaId: string, itemId: string, item: NewItemData): Promise<DeliveryReport | null> {
-  const agendaSnap = await db.collection('agendas').doc(agendaId).get();
-  if (!agendaSnap.exists) return null;
-  const agenda = agendaSnap.data() as AgendaData;
-  const recipients = newItemRecipients(agenda, item);
+interface SendTarget {
+  /** Documento esito, fa anche da lucchetto contro i trigger ripetuti */
+  reportRef: DocumentReference;
+  recipients: string[];
+  agendaName?: string;
+  memberNames?: Record<string, string>;
+}
 
-  const reportRef = db.collection('agendas').doc(agendaId).collection('avvisi').doc(itemId);
+async function sendNewItemAlert(db: Firestore, messaging: Messaging, target: SendTarget, itemId: string, item: NewItemData): Promise<DeliveryReport | null> {
+  const { reportRef, recipients } = target;
   try {
     await reportRef.create({ createdBy: item.createdBy ?? null, status: 'invio', recipients, createdAt: FieldValue.serverTimestamp() });
   } catch (e) {
@@ -123,7 +138,7 @@ export async function notifyNewItem(db: Firestore, messaging: Messaging, agendaI
       try {
         const res = await messaging.sendEachForMulticast({
           tokens,
-          data: buildNewItemMessage(itemId, item, agenda.name, uid),
+          data: buildNewItemMessage(itemId, item, target.agendaName, uid),
           // Priorità massima: il push service consegna subito anche con il dispositivo in risparmio energetico.
           webpush: { headers: { Urgency: 'high', TTL: '86400' } },
           android: { priority: 'high', ttl: 86_400_000 },
@@ -144,7 +159,7 @@ export async function notifyNewItem(db: Firestore, messaging: Messaging, agendaI
     }),
   );
 
-  const names = agenda.memberNames ?? {};
+  const names = target.memberNames ?? {};
   await reportRef.set(
     {
       status: 'inviato',
@@ -159,4 +174,26 @@ export async function notifyNewItem(db: Firestore, messaging: Messaging, agendaI
     { merge: true },
   );
   return report;
+}
+
+/**
+ * Invia l'avviso urgente di un nuovo impegno a tutti i destinatari e salva l'esito in
+ * agendas/{agendaId}/avvisi/{itemId} (leggibile da chi ha creato l'impegno).
+ */
+export async function notifyNewItem(db: Firestore, messaging: Messaging, agendaId: string, itemId: string, item: NewItemData): Promise<DeliveryReport | null> {
+  const agendaSnap = await db.collection('agendas').doc(agendaId).get();
+  if (!agendaSnap.exists) return null;
+  const agenda = agendaSnap.data() as AgendaData;
+  const reportRef = db.collection('agendas').doc(agendaId).collection('avvisi').doc(itemId);
+  return sendNewItemAlert(db, messaging, { reportRef, recipients: newItemRecipients(agenda, item), agendaName: agenda.name, memberNames: agenda.memberNames }, itemId, item);
+}
+
+/**
+ * Impegno aggiunto all'agenda personale da un'app esterna (es. Frame Lab):
+ * l'avviso arriva sui dispositivi del proprietario. Gli impegni creati nell'app Agendly non generano avvisi.
+ */
+export async function notifyExternalPersonalItem(db: Firestore, messaging: Messaging, uid: string, itemId: string, item: NewItemData): Promise<DeliveryReport | null> {
+  if (!externalSourceName(item)) return null;
+  const reportRef = db.collection('users').doc(uid).collection('avvisi').doc(itemId);
+  return sendNewItemAlert(db, messaging, { reportRef, recipients: [uid] }, itemId, { ...item, createdBy: item.createdBy ?? uid });
 }
