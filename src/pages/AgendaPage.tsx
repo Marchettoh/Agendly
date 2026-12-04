@@ -167,6 +167,11 @@ export default function AgendaPage() {
           {selectedList.map((o) => (
             <ItemCard key={`${o.item.id}-${o.date}`} occurrence={o} timezone={timezone} busy={busyId === o.item.id} onToggle={() => toggle(o.item)} onMove={() => setMoving(o.item)} />
           ))}
+          <Link to={`/nuovo?data=${selected}`} className="block pt-2">
+            <Button variant="secondary" icon={<Plus className="h-5 w-5" />} block>
+              Aggiungi in questa data
+            </Button>
+          </Link>
         </div>
       )}
       <MoveSheet item={moving} timezone={timezone} onClose={() => setMoving(null)} onMove={move} />
