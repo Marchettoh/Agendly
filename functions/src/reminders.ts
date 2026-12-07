@@ -185,16 +185,41 @@ async function processOne(db: Firestore, messaging: Messaging, snap: QueryDocume
 }
 
 /** Invia le notifiche dei promemoria scaduti e programma le ricorrenze successive. */
-export async function processDueReminders(db: Firestore, messaging: Messaging, now = new Date()) {
+/** Promemoria elaborati in parallelo: abbastanza per smaltire i picchi (es. le 9:00) senza saturare FCM. */
+export const REMINDER_CONCURRENCY = 25;
+/** Massimo per esecuzione; se ce ne sono di più si continua subito con un'altra pagina. */
+const PAGE = 500;
+const MAX_PAGES = 6;
+
+export async function processDueReminders(db: Firestore, messaging: Messaging, now = new Date(), concurrency = REMINDER_CONCURRENCY) {
   const { Timestamp } = await import('firebase-admin/firestore');
-  const due = await db.collectionGroup('items').where('remindAt', '<=', Timestamp.fromDate(now)).limit(500).get();
+  let processed = 0;
   let sent = 0;
-  for (const doc of due.docs) {
-    try {
-      sent += (await processOne(db, messaging, doc, now)).sent;
-    } catch (e) {
-      console.error(`Errore promemoria ${doc.ref.path}`, e);
-    }
+  // Un promemoria non inviato torna in coda (rollback): in questa esecuzione non lo si riprova.
+  const seen = new Set<string>();
+  for (let page = 0; page < MAX_PAGES; page++) {
+    const due = await db.collectionGroup('items').where('remindAt', '<=', Timestamp.fromDate(now)).orderBy('remindAt').limit(PAGE).get();
+    if (due.empty) break;
+    const docs = due.docs.filter((d) => !seen.has(d.ref.path));
+    if (!docs.length) break;
+    docs.forEach((d) => seen.add(d.ref.path));
+    const count = docs.length;
+    const worker = async () => {
+      for (let doc = docs.shift(); doc; doc = docs.shift()) {
+        try {
+          // Prima si attende, poi si somma: `sent += await …` leggerebbe `sent` prima dell'attesa e perderebbe invii in parallelo.
+          const r = await processOne(db, messaging, doc, now);
+          sent += r.sent;
+        } catch (e) {
+          console.error(`Errore promemoria ${doc.ref.path}`, e);
+        }
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(concurrency, count) }, worker));
+    processed += count;
+    // Pagina non piena: non c'è altro da fare. Pagina piena: i documenti elaborati hanno ora un remindAt
+    // futuro (o null), quindi la query successiva restituisce i successivi.
+    if (due.size < PAGE) break;
   }
-  return { processed: due.size, sent };
+  return { processed, sent };
 }

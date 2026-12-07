@@ -258,6 +258,14 @@ describe('Firestore rules', () => {
       await assertFails(getDocs(query(collection(dino, 'agendas/srl/items'), where('assignees', 'array-contains', 'dora'))));
     });
 
+    it('le query con finestra temporale (recenti + ricorrenti) restano permesse al dipendente', async () => {
+      const col = collection(as('dino'), 'agendas/srl/items');
+      await assertSucceeds(getDocs(query(col, where('assignees', 'array-contains', 'dino'), where('date', '>=', '2025-12-07'))));
+      await assertSucceeds(getDocs(query(col, where('assignees', 'array-contains', 'dino'), where('recurrence', 'in', ['daily', 'weekly', 'monthly', 'yearly']))));
+      await assertSucceeds(getDocs(query(col, where('visibility', '==', 'team'), where('date', '<', '2025-12-07'))));
+      await assertFails(getDocs(query(col, where('date', '>=', '2025-12-07'))));
+    });
+
     it('il dipendente crea impegni di lavoro solo per sé; il titolare li assegna a chiunque nel team', async () => {
       const dino = as('dino');
       await assertSucceeds(setDoc(doc(dino, 'agendas/srl/items/n1'), wItem({ createdBy: 'dino' })));

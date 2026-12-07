@@ -35,6 +35,8 @@ Le nuove funzioni richiedono un deploy delle functions (`firebase deploy --only 
 - `sendDueReminders` (europe-west1, già esistente): ora gestisce ricorrenze annuali/"ogni N" e più promemoria per impegno.
 - `notifyMembersOnItemChange`, `notifyMembersOnItemDelete`, `notifyMembersOnComment` (europe-west8): avvisi su modifiche,
   eliminazioni e commenti negli spazi condivisi. Pubblica le regole Firestore insieme (`--only functions,firestore:rules`).
+- Indici Firestore nuovi (finestra dello storico per i dipendenti): `firebase deploy --only firestore:indexes`
+  **prima** di pubblicare l'app, altrimenti le query dei dipendenti falliscono finché gli indici non sono pronti.
 - `calendarFeed` (HTTP pubblico, europe-west8) e `rotateCalendarFeed`: feed iCal per Google/Apple/Outlook.
   Servono anche il rewrite di Hosting `/feed/**` (già in firebase.json): pubblica `functions` **prima** di `hosting`.
   Prova: Impostazioni › Calendari › Collega il calendario, poi apri il link copiato: deve scaricare un file .ics.
@@ -89,3 +91,8 @@ Il codice è pronto ma spento: in beta l'app è tutta gratuita e i limiti non si
 Stripe emette ricevute e fatture, ma **non le invia allo SDI**. Per la fattura elettronica serve un collegamento
 (per esempio Fatture in Cloud, Aruba o un'app del marketplace Stripe che invia le fatture allo SDI).
 Chiedi al commercialista quale regime e flusso usare per privati (Famiglia) e aziende (Lavoro).
+
+## Controlli automatici (CI)
+
+Ogni pull request esegue lint, controllo dei tipi, build e test con l'emulatore (`.github/workflows/ci.yml`).
+Non pubblica nulla. Su un repository privato usa i minuti gratuiti di GitHub Actions (circa 4 minuti per esecuzione).

@@ -5,8 +5,11 @@ import { concernsMe, filterByScope, isTitolare, isWorkSpace, itemScope } from '.
 import { subscribeAgendas } from '../lib/agendas';
 import { subscribeProfile } from '../lib/profile';
 import { FREE_ENTITLEMENTS, subscribeBillingEnforced, subscribeEntitlements, type Entitlements } from '../lib/billing';
-import type { Plan } from '../lib/plans';
-import { DEFAULT_TIMEZONE } from '../lib/time';
+import { historyMonths, type Plan } from '../lib/plans';
+
+/** Mesi di storico scaricati all'avvio anche con i piani a pagamento (il resto si cerca a richiesta). */
+export const HISTORY_WINDOW_MONTHS = 24;
+import { DEFAULT_TIMEZONE, addMonthsKey, todayKey } from '../lib/time';
 import { errorMessage } from '../lib/errors';
 import type { Agenda, Item, Scope, UserProfile } from '../lib/types';
 
@@ -56,6 +59,10 @@ interface DataApi {
   limitsActive: boolean;
   /** Piano su cui calcolare i limiti: durante la beta (limiti spenti) è tutto sbloccato */
   effectivePlan: Plan;
+  /** Impegni singoli prima di questa data non sono caricati (vedi fetchOlderItems) */
+  historyCutoff: string;
+  /** Il piano consente di cercare nello storico più vecchio */
+  fullHistory: boolean;
 }
 
 const Ctx = createContext<DataApi | null>(null);
@@ -92,18 +99,6 @@ export function DataProvider({ children }: { children: ReactNode }) {
       return;
     }
     const onErr = (e: Error) => setError(errorMessage(e, 'Impossibile caricare i dati. Riprova più tardi.'));
-    const unsubItems = subscribeItems(
-      user.uid,
-      (list) => {
-        setPersonal(list);
-        setItemsLoading(false);
-        setError(null);
-      },
-      (e) => {
-        setItemsLoading(false);
-        onErr(e);
-      },
-    );
     const unsubProfile = subscribeProfile(user.uid, setProfile, onErr);
     const unsubEnt = subscribeEntitlements(user.uid, setEntitlements);
     const unsubEnforced = subscribeBillingEnforced(setLimitsActive);
@@ -119,13 +114,35 @@ export function DataProvider({ children }: { children: ReactNode }) {
       },
     );
     return () => {
-      unsubItems();
       unsubProfile();
       unsubEnt();
       unsubEnforced();
       unsubAgendas();
     };
   }, [user]);
+
+  // Finestra dello storico: si scaricano solo gli impegni recenti (e tutte le serie ricorrenti).
+  // Gratis con i limiti attivi: 12 mesi; altrimenti 24, e lo storico più vecchio si cerca a richiesta.
+  const plan = limitsActive ? entitlements.plan : 'lavoro';
+  const windowMonths = Math.min(historyMonths(plan), HISTORY_WINDOW_MONTHS);
+  const historyCutoff = addMonthsKey(todayKey(profile?.timezone || DEFAULT_TIMEZONE), -windowMonths);
+  useEffect(() => {
+    if (!user) return;
+    const onErr = (e: Error) => setError(errorMessage(e, 'Impossibile caricare i dati. Riprova più tardi.'));
+    return subscribeItems(
+      user.uid,
+      historyCutoff,
+      (list) => {
+        setPersonal(list);
+        setItemsLoading(false);
+        setError(null);
+      },
+      (e) => {
+        setItemsLoading(false);
+        onErr(e);
+      },
+    );
+  }, [user, historyCutoff]);
 
   // Il nome firmato sulle modifiche degli impegni condivisi (avvisi "Marco ha cambiato l'orario").
   useEffect(() => {
@@ -159,13 +176,13 @@ export function DataProvider({ children }: { children: ReactNode }) {
         console.error('Agenda condivisa non disponibile', id, e);
         if (retries.current++ < 5) timers.push(setTimeout(() => setRetryTick((t) => t + 1), 2000 * retries.current));
       };
-      return mode === 'dipendente' ? subscribeWorkItemsForMember(id, uid, onData, onError) : subscribeAgendaItems(id, onData, onError);
+      return mode === 'dipendente' ? subscribeWorkItemsForMember(id, uid, historyCutoff, onData, onError) : subscribeAgendaItems(id, historyCutoff, onData, onError);
     });
     return () => {
       unsubs.forEach((u) => u());
       timers.forEach(clearTimeout);
     };
-  }, [agendaIds, retryTick, uid]);
+  }, [agendaIds, retryTick, uid, historyCutoff]);
 
   const value = useMemo<DataApi>(() => {
     const byAgenda = new Map(agendas.map((a) => [a.id, a]));
@@ -211,8 +228,10 @@ export function DataProvider({ children }: { children: ReactNode }) {
       entitlements,
       limitsActive,
       effectivePlan: limitsActive ? entitlements.plan : 'lavoro',
+      historyCutoff,
+      fullHistory: historyMonths(plan) === Infinity,
     };
-  }, [personal, shared, agendas, agendasReady, itemsLoading, profile, error, scope, setScope, uid, entitlements, limitsActive]);
+  }, [personal, shared, agendas, agendasReady, itemsLoading, profile, error, scope, setScope, uid, entitlements, limitsActive, historyCutoff, plan]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
