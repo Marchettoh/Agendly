@@ -1,10 +1,11 @@
 import {
   collection,
   deleteDoc,
+  getDocs,
+  type Query,
   where,
   doc,
   onSnapshot,
-  orderBy,
   query,
   serverTimestamp,
   setDoc,
@@ -199,22 +200,43 @@ export function fromSnapshot(snap: QueryDocumentSnapshot<DocumentData> | Documen
   };
 }
 
-export function subscribeItems(uid: string, onData: (items: Item[]) => void, onError: (e: Error) => void) {
-  const q = query(itemsCol(uid), orderBy('startAt', 'asc'));
-  return onSnapshot(
-    q,
-    (snap) => onData(snap.docs.map((d) => fromSnapshot(d)).filter((x): x is Item => x !== null)),
-    onError,
+type Unsub = () => void;
+const REPEATING = ['daily', 'weekly', 'monthly', 'yearly'];
+
+/**
+ * Ascolta solo gli impegni recenti: quelli dal `cutoff` in poi più tutte le serie ricorrenti.
+ * Lo storico più vecchio non viene scaricato a ogni avvio (si cerca a richiesta con fetchOlderItems).
+ * Ogni query di base diventa due listener (data recente / ricorrente); i risultati vengono uniti.
+ */
+function subscribeWindowed(bases: Query<DocumentData>[], cutoff: string | null, onData: (items: Item[]) => void, onError: (e: Error) => void): Unsub {
+  const queries = cutoff
+    ? bases.flatMap((b) => [query(b, where('date', '>=', cutoff)), query(b, where('recurrence', 'in', REPEATING))])
+    : bases;
+  const results: (Item[] | null)[] = queries.map(() => null);
+  const emit = () => {
+    if (results.some((r) => r === null)) return;
+    const byId = new Map(results.flatMap((r) => r ?? []).map((i) => [i.id, i]));
+    onData([...byId.values()].sort((a, b) => a.startAt.getTime() - b.startAt.getTime()));
+  };
+  const unsubs = queries.map((q, idx) =>
+    onSnapshot(
+      q,
+      (snap) => {
+        results[idx] = snap.docs.map((d) => fromSnapshot(d)).filter((x): x is Item => x !== null);
+        emit();
+      },
+      onError,
+    ),
   );
+  return () => unsubs.forEach((u) => u());
 }
 
-export function subscribeAgendaItems(agendaId: string, onData: (items: Item[]) => void, onError: (e: Error) => void) {
-  const q = query(itemsCol('', agendaId), orderBy('startAt', 'asc'));
-  return onSnapshot(
-    q,
-    (snap) => onData(snap.docs.map((d) => fromSnapshot(d)).filter((x): x is Item => x !== null)),
-    onError,
-  );
+export function subscribeItems(uid: string, cutoff: string | null, onData: (items: Item[]) => void, onError: (e: Error) => void): Unsub {
+  return subscribeWindowed([query(itemsCol(uid))], cutoff, onData, onError);
+}
+
+export function subscribeAgendaItems(agendaId: string, cutoff: string | null, onData: (items: Item[]) => void, onError: (e: Error) => void): Unsub {
+  return subscribeWindowed([query(itemsCol('', agendaId))], cutoff, onData, onError);
 }
 
 /**
@@ -222,35 +244,22 @@ export function subscribeAgendaItems(agendaId: string, onData: (items: Item[]) =
  * impegni assegnati a lui e quelli per tutto il team, quindi servono due query
  * (una query su tutta la collezione verrebbe rifiutata).
  */
-export function subscribeWorkItemsForMember(agendaId: string, uid: string, onData: (items: Item[]) => void, onError: (e: Error) => void) {
-  let mine: Item[] | null = null;
-  let team: Item[] | null = null;
-  const emit = () => {
-    if (!mine || !team) return;
-    const byId = new Map([...team, ...mine].map((i) => [i.id, i]));
-    onData([...byId.values()].sort((a, b) => a.startAt.getTime() - b.startAt.getTime()));
-  };
-  const toItems = (docs: QueryDocumentSnapshot<DocumentData>[]) => docs.map((d) => fromSnapshot(d)).filter((x): x is Item => x !== null);
-  const unsubMine = onSnapshot(
-    query(itemsCol('', agendaId), where('assignees', 'array-contains', uid)),
-    (snap) => {
-      mine = toItems(snap.docs);
-      emit();
-    },
-    onError,
-  );
-  const unsubTeam = onSnapshot(
-    query(itemsCol('', agendaId), where('visibility', '==', 'team')),
-    (snap) => {
-      team = toItems(snap.docs);
-      emit();
-    },
-    onError,
-  );
-  return () => {
-    unsubMine();
-    unsubTeam();
-  };
+export function subscribeWorkItemsForMember(agendaId: string, uid: string, cutoff: string | null, onData: (items: Item[]) => void, onError: (e: Error) => void): Unsub {
+  const col = itemsCol('', agendaId);
+  return subscribeWindowed([query(col, where('assignees', 'array-contains', uid)), query(col, where('visibility', '==', 'team'))], cutoff, onData, onError);
+}
+
+/** Impegni singoli più vecchi del `cutoff` (per la ricerca nello storico), letti una volta sola. */
+export async function fetchOlderItems(uid: string, cutoff: string, spaces: { id: string; mode: 'tutto' | 'dipendente' }[]): Promise<Item[]> {
+  const bases: Query<DocumentData>[] = [query(itemsCol(uid))];
+  for (const s of spaces) {
+    const col = itemsCol('', s.id);
+    if (s.mode === 'dipendente') bases.push(query(col, where('assignees', 'array-contains', uid)), query(col, where('visibility', '==', 'team')));
+    else bases.push(query(col));
+  }
+  const snaps = await Promise.all(bases.map((b) => getDocs(query(b, where('date', '<', cutoff)))));
+  const byId = new Map(snaps.flatMap((s) => s.docs.map((d) => fromSnapshot(d))).filter((x): x is Item => x !== null).map((i) => [i.id, i]));
+  return [...byId.values()];
 }
 
 export async function createItem(

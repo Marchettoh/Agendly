@@ -143,3 +143,39 @@ describe('processDueReminders', () => {
     expect(((await user.collection('items').doc('future').get()).get('remindAt') as Timestamp).toDate().toISOString()).toBe('2026-03-30T07:45:00.000Z');
   });
 });
+
+describe('scheduler in parallelo', () => {
+  it('elabora tutti i promemoria scaduti con più invii contemporanei, ciascuno una volta', async () => {
+    await db.doc('users/u/fcmTokens/t').set({ token: 't' });
+    for (let i = 0; i < 12; i++) {
+      await db.doc(`users/u/items/i${i}`).set({ ...base, title: `Voce ${i}`, date: '2026-03-29', time: '10:00', recurrence: 'none', remindAt: Timestamp.fromDate(new Date('2026-03-29T07:45:00Z')) });
+    }
+    let active = 0;
+    let peak = 0;
+    const send = vi.fn(async ({ tokens }: { tokens: string[] }) => {
+      active++;
+      peak = Math.max(peak, active);
+      await new Promise((r) => setTimeout(r, 20));
+      active--;
+      return { successCount: tokens.length, responses: tokens.map(() => ({ success: true })) };
+    });
+    const r = await processDueReminders(db, { sendEachForMulticast: send } as never, new Date('2026-03-29T07:46:00Z'), 4);
+    expect(r.processed).toBe(12);
+    expect(send).toHaveBeenCalledTimes(12);
+    expect(peak).toBeGreaterThan(1);
+    expect(peak).toBeLessThanOrEqual(4);
+    // già inviati: una seconda esecuzione non trova nulla
+    expect((await processDueReminders(db, { sendEachForMulticast: send } as never, new Date('2026-03-29T07:47:00Z'))).processed).toBe(0);
+  });
+
+  it('un invio fallito torna in coda ma non viene ritentato nella stessa esecuzione', async () => {
+    await db.doc('users/u/fcmTokens/t').set({ token: 't' });
+    await db.doc('users/u/items/x').set({ ...base, date: '2026-03-29', time: '10:00', recurrence: 'none', remindAt: Timestamp.fromDate(new Date('2026-03-29T07:45:00Z')) });
+    const send = vi.fn(async () => {
+      throw new Error('rete');
+    });
+    const r = await processDueReminders(db, { sendEachForMulticast: send } as never, new Date('2026-03-29T07:46:00Z'));
+    expect(r.processed).toBe(1);
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+});
