@@ -12,6 +12,7 @@ import { PageLoader } from '../components/ui/Spinner';
 import { Sheet } from '../components/ui/Sheet';
 import { MoveSheet } from '../components/MoveSheet';
 import { CategoryIcon } from '../components/CategoryIcon';
+import { Comments } from '../components/Comments';
 import { useAuth } from '../contexts/AuthContext';
 import { useData } from '../contexts/DataContext';
 import { useToast } from '../contexts/ToastContext';
@@ -188,6 +189,8 @@ export default function ItemDetailPage() {
           </Row>
         </div>
       </Card>
+
+      {agenda && <Comments agenda={agenda} itemId={item.id} />}
 
       {!editable && (
         <p className="mb-4 rounded-2xl bg-slate-100 px-4 py-3 text-sm text-slate-600 dark:bg-white/5 dark:text-slate-300">

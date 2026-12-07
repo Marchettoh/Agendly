@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { AlarmClock, BellOff, Briefcase, CalendarDays, CalendarPlus, ChevronRight, ListTodo, Plus } from 'lucide-react';
+import { AlarmClock, BellOff, Briefcase, CalendarDays, CalendarPlus, ChevronRight, ListTodo, Plus, Search } from 'lucide-react';
 import { PageHeader } from '../components/PageHeader';
 import { ItemCard } from '../components/ItemCard';
 import { UrgentBanner } from '../components/UrgentBanner';
@@ -63,7 +63,15 @@ export default function TodayPage() {
 
   return (
     <>
-      <PageHeader title={`${greeting(hour)}${name ? `, ${name}` : ''}`} subtitle={formatInTz(now, timezone, 'EEEE d MMMM')} />
+      <PageHeader
+        title={`${greeting(hour)}${name ? `, ${name}` : ''}`}
+        subtitle={formatInTz(now, timezone, 'EEEE d MMMM')}
+        actions={
+          <Link to="/cerca" aria-label="Cerca" className="rounded-full p-2 text-brand-dark hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-white/5">
+              <Search className="h-5 w-5" />
+            </Link>
+        }
+      />
 
       <ScopeSwitch className="mb-4" />
 

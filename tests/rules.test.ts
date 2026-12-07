@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, beforeEach, describe, it } from 'vitest';
 import { assertFails, assertSucceeds, initializeTestEnvironment, type RulesTestEnvironment } from '@firebase/rules-unit-testing';
-import { arrayRemove, arrayUnion, deleteDoc, deleteField, doc, getDoc, getDocs, collection, query, setDoc, Timestamp, updateDoc, where, writeBatch } from 'firebase/firestore';
+import { arrayRemove, arrayUnion, serverTimestamp, deleteDoc, deleteField, doc, getDoc, getDocs, collection, query, setDoc, Timestamp, updateDoc, where, writeBatch } from 'firebase/firestore';
 
 let env: RulesTestEnvironment;
 
@@ -309,6 +309,38 @@ describe('Firestore rules', () => {
       await assertSucceeds(updateDoc(doc(as('tito'), 'agendas/srl'), { admins: arrayUnion('dora') }));
       await assertFails(updateDoc(doc(as('dora'), 'agendas/srl'), { members: arrayRemove('dora'), 'memberNames.dora': deleteField() }));
       await assertSucceeds(updateDoc(doc(as('dora'), 'agendas/srl'), { members: arrayRemove('dora'), admins: arrayRemove('dora'), 'memberNames.dora': deleteField() }));
+    });
+
+    it('la firma delle modifiche è sempre di chi scrive, con l’ora del server', async () => {
+      const dino = as('dino');
+      const ref = doc(dino, 'agendas/casa/items/cena');
+      await assertSucceeds(updateDoc(ref, { title: 'Cena', lastEdit: { by: 'dino', name: 'Dino', kind: 'modifica', fields: ['titolo'], at: serverTimestamp() } }));
+      await assertFails(updateDoc(ref, { title: 'Cena!', lastEdit: { by: 'fede', name: 'Fede', kind: 'modifica', fields: ['titolo'], at: serverTimestamp() } }));
+      await assertFails(updateDoc(ref, { lastEdit: { by: 'dino', kind: 'modifica', at: Timestamp.fromDate(new Date('2020-01-01')) } }));
+      await assertFails(updateDoc(ref, { lastEdit: { by: 'dino', kind: 'boh', at: serverTimestamp() } }));
+      // dopo la firma si può eliminare
+      await assertSucceeds(updateDoc(ref, { lastEdit: { by: 'dino', name: 'Dino', kind: 'eliminato', at: serverTimestamp() } }));
+      await assertSucceeds(deleteDoc(ref));
+    });
+
+    it('commenti: solo chi vede l’impegno, firmati da sé; si cancellano i propri', async () => {
+      const c = (by: string, text = 'Ci sono') => ({ by, name: by, text, createdAt: serverTimestamp() });
+      // Casa: i familiari commentano
+      await assertSucceeds(setDoc(doc(as('fede'), 'agendas/casa/items/cena/commenti/c1'), c('fede')));
+      await assertSucceeds(getDocs(collection(as('dino'), 'agendas/casa/items/cena/commenti')));
+      await assertFails(setDoc(doc(as('dino'), 'agendas/casa/items/cena/commenti/c2'), c('fede')));
+      await assertFails(setDoc(doc(as('dino'), 'agendas/casa/items/cena/commenti/c3'), c('dino', '')));
+      await assertFails(getDocs(collection(as('tito'), 'agendas/casa/items/cena/commenti')));
+      await assertFails(updateDoc(doc(as('fede'), 'agendas/casa/items/cena/commenti/c1'), { text: 'Non ci sono' }));
+      await assertSucceeds(deleteDoc(doc(as('fede'), 'agendas/casa/items/cena/commenti/c1')));
+      // Lavoro: dora non vede l'impegno di dino, quindi niente commenti
+      await assertSucceeds(setDoc(doc(as('dino'), 'agendas/srl/items/dino1/commenti/w1'), c('dino')));
+      await assertSucceeds(getDocs(collection(as('tito'), 'agendas/srl/items/dino1/commenti')));
+      await assertFails(getDocs(collection(as('dora'), 'agendas/srl/items/dino1/commenti')));
+      await assertFails(setDoc(doc(as('dora'), 'agendas/srl/items/dino1/commenti/w2'), c('dora')));
+      // si cancella il proprio; il titolare modera
+      await assertFails(deleteDoc(doc(as('dora'), 'agendas/srl/items/dino1/commenti/w1')));
+      await assertSucceeds(deleteDoc(doc(as('tito'), 'agendas/srl/items/dino1/commenti/w1')));
     });
 
     it('un titolare rigenera il link di invito', async () => {

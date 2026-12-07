@@ -4,11 +4,12 @@ import { getMessaging } from 'firebase-admin/messaging';
 import { getAuth } from 'firebase-admin/auth';
 import { HttpsError, onCall } from 'firebase-functions/v2/https';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
-import { onDocumentCreated } from 'firebase-functions/v2/firestore';
+import { onDocumentCreated, onDocumentDeleted, onDocumentUpdated } from 'firebase-functions/v2/firestore';
 import { logger } from 'firebase-functions';
 import { processDueReminders } from './reminders';
 import { notifyNewItem, type NewItemData } from './newItems';
 import { deleteUserData } from './account';
+import { deleteComments, notifyItemChanged, notifyItemDeleted, notifyNewComment, type CommentData, type SharedItem } from './changes';
 
 initializeApp();
 
@@ -32,6 +33,41 @@ export const notifyMembersOnNewItem = onDocumentCreated(
     const { agendaId, itemId } = event.params;
     const report = await notifyNewItem(getFirestore(), getMessaging(), agendaId, itemId, event.data.data() as NewItemData);
     if (report) logger.info('Avviso nuovo impegno', { agendaId, itemId, ...report });
+  },
+);
+
+/** Impegno condiviso modificato (o una sua occorrenza annullata): avviso agli altri membri che lo vedono. */
+export const notifyMembersOnItemChange = onDocumentUpdated(
+  { document: 'agendas/{agendaId}/items/{itemId}', region: 'europe-west8', memory: '256MiB', timeoutSeconds: 60 },
+  async (event) => {
+    const { agendaId, itemId } = event.params;
+    const before = event.data?.before.data() as SharedItem | undefined;
+    const after = event.data?.after.data() as SharedItem | undefined;
+    const report = await notifyItemChanged(getFirestore(), getMessaging(), agendaId, itemId, before, after);
+    if (report) logger.info('Avviso modifica impegno', { agendaId, itemId, ...report });
+  },
+);
+
+/** Impegno condiviso eliminato: avviso agli altri membri e pulizia dei commenti. */
+export const notifyMembersOnItemDelete = onDocumentDeleted(
+  { document: 'agendas/{agendaId}/items/{itemId}', region: 'europe-west8', memory: '256MiB', timeoutSeconds: 120 },
+  async (event) => {
+    const { agendaId, itemId } = event.params;
+    const db = getFirestore();
+    const report = await notifyItemDeleted(db, getMessaging(), agendaId, itemId, event.data?.data() as SharedItem | undefined);
+    if (report) logger.info('Avviso impegno eliminato', { agendaId, itemId, ...report });
+    await deleteComments(db, agendaId, itemId);
+  },
+);
+
+/** Nuovo commento su un impegno condiviso. */
+export const notifyMembersOnComment = onDocumentCreated(
+  { document: 'agendas/{agendaId}/items/{itemId}/commenti/{commentId}', region: 'europe-west8', memory: '256MiB', timeoutSeconds: 60 },
+  async (event) => {
+    if (!event.data) return;
+    const { agendaId, itemId } = event.params;
+    const report = await notifyNewComment(getFirestore(), getMessaging(), agendaId, itemId, event.data.data() as CommentData);
+    if (report) logger.info('Avviso commento', { agendaId, itemId, ...report });
   },
 );
 

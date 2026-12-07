@@ -41,7 +41,7 @@ service cloud.firestore {
           'type', 'title', 'description', 'date', 'time', 'timezone', 'startAt', 'category', 'priority',
           'status', 'reminderMinutes', 'remindAt', 'recurrence', 'anchorDate', 'endDate', 'endTime', 'endAt',
           'repeatEvery', 'repeatDays', 'repeatUntil', 'skipDates', 'extraReminders', 'remindOffset',
-          'createdBy', 'createdByName', 'assignees', 'visibility', 'completedAt', 'createdAt', 'updatedAt'
+          'createdBy', 'createdByName', 'assignees', 'visibility', 'lastEdit', 'completedAt', 'createdAt', 'updatedAt'
         ])
         && d.keys().hasAll(['type', 'title', 'date', 'timezone', 'startAt', 'category', 'priority', 'status', 'recurrence'])
         && d.type in ['evento', 'attivita', 'promemoria']
@@ -71,7 +71,36 @@ service cloud.firestore {
         && (!('reminderMinutes' in d) || d.reminderMinutes == null
             || (d.reminderMinutes is int && d.reminderMinutes > 0 && d.reminderMinutes <= 525600))
         && (!('remindAt' in d) || isNullOrTimestamp(d.remindAt))
-        && (!('completedAt' in d) || isNullOrTimestamp(d.completedAt));
+        && (!('completedAt' in d) || isNullOrTimestamp(d.completedAt))
+        && (!('lastEdit' in d) || validLastEdit(d.lastEdit));
+    }
+
+    // Ultima modifica (agende condivise): serve agli avvisi "modificato / annullato / eliminato".
+    function validLastEdit(e) {
+      return e is map
+        && e.keys().hasOnly(['by', 'name', 'kind', 'fields', 'date', 'at'])
+        && e.keys().hasAll(['by', 'kind', 'at'])
+        && e.by is string
+        && (!('name' in e) || (e.name is string && e.name.size() <= 80))
+        && e.kind in ['modifica', 'stato', 'eliminato', 'saltato']
+        && (!('fields' in e) || (e.fields is list && e.fields.size() <= 6))
+        && (!('date' in e) || (e.date is string && e.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')))
+        && e.at is timestamp;
+    }
+
+    // Chi scrive lastEdit firma con il proprio uid e l'ora del server (niente avvisi a nome di altri).
+    function lastEditBySelf(before, after) {
+      return !('lastEdit' in after)
+        || after.lastEdit == before.get('lastEdit', null)
+        || (after.lastEdit.by == request.auth.uid && after.lastEdit.at == request.time);
+    }
+
+    function validComment(d) {
+      return d.keys().hasOnly(['by', 'name', 'text', 'createdAt'])
+        && d.by == request.auth.uid
+        && d.name is string && d.name.size() <= 80
+        && d.text is string && d.text.size() > 0 && d.text.size() <= 1000
+        && d.createdAt == request.time;
     }
 
     // Lista veloce da spuntare ("Da fare oggi" e "Spesa"). Collezione separata da items:
@@ -196,6 +225,7 @@ service cloud.firestore {
       return isMemberOf(a)
         && after.get('createdAt', null) == before.get('createdAt', null)
         && after.get('createdBy', null) == before.get('createdBy', null)
+        && lastEditBySelf(before, after)
         && (
           (!isWork(a) && noWorkFields(after))
           || (isWork(a) && validWorkFields(a, after) && (
@@ -297,6 +327,15 @@ service cloud.firestore {
         allow create: if validItem(request.resource.data) && canCreateItem(agendaOf(agendaId), request.resource.data);
         allow update: if validItem(request.resource.data) && canUpdateItem(agendaOf(agendaId), resource.data, request.resource.data);
         allow delete: if canDeleteItem(agendaOf(agendaId), resource.data);
+
+        // Commenti: li legge e li scrive chi vede l'impegno; si cancellano i propri (il gestore cancella tutto).
+        match /commenti/{commentId} {
+          allow read: if canReadItem(agendaOf(agendaId), get(/databases/$(database)/documents/agendas/$(agendaId)/items/$(itemId)).data);
+          allow create: if validComment(request.resource.data)
+            && canReadItem(agendaOf(agendaId), get(/databases/$(database)/documents/agendas/$(agendaId)/items/$(itemId)).data);
+          allow delete: if signedIn() && (resource.data.by == request.auth.uid || isManagerOf(agendaOf(agendaId)));
+          allow update: if false;
+        }
       }
 
       // Lista da fare / spesa: solo negli spazi Casa, condivisa tra tutti i familiari.

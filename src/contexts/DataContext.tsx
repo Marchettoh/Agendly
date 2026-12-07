@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useAuth } from './AuthContext';
-import { subscribeAgendaItems, subscribeItems, subscribeWorkItemsForMember } from '../lib/items';
+import { setEditorName, subscribeAgendaItems, subscribeItems, subscribeWorkItemsForMember } from '../lib/items';
 import { concernsMe, filterByScope, isTitolare, isWorkSpace, itemScope } from '../lib/spaces';
 import { subscribeAgendas } from '../lib/agendas';
 import { subscribeProfile } from '../lib/profile';
@@ -126,6 +126,11 @@ export function DataProvider({ children }: { children: ReactNode }) {
       unsubAgendas();
     };
   }, [user]);
+
+  // Il nome firmato sulle modifiche degli impegni condivisi (avvisi "Marco ha cambiato l'orario").
+  useEffect(() => {
+    setEditorName(profile?.displayName || user?.displayName || user?.email?.split('@')[0] || '');
+  }, [profile?.displayName, user]);
 
   // Le voci di un'agenda appena creata sono leggibili solo dopo la conferma del server.
   // Ogni chiave contiene anche il ruolo: se un dipendente diventa titolare la sottoscrizione cambia.
