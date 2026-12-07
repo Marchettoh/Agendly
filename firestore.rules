@@ -211,7 +211,9 @@ service cloud.firestore {
     }
 
     function validAgenda(d) {
-      return d.keys().hasOnly(['name', 'kind', 'ownerId', 'members', 'admins', 'memberNames', 'inviteCode', 'joinCode', 'createdAt', 'updatedAt'])
+      return d.keys().hasOnly(['name', 'kind', 'ownerId', 'members', 'admins', 'memberNames', 'inviteCode', 'inviteExpiresAt', 'joinCode', 'createdAt', 'updatedAt'])
+        // Un link di invito vale al massimo 31 giorni (gli spazi vecchi possono non avere scadenza).
+        && (!('inviteExpiresAt' in d) || (d.inviteExpiresAt is timestamp && d.inviteExpiresAt < request.time + duration.value(31, 'd')))
         && d.name is string && d.name.size() > 0 && d.name.size() <= 60
         && d.ownerId is string && d.members is list && d.ownerId in d.members
         && d.memberNames is map
@@ -244,11 +246,12 @@ service cloud.firestore {
           // Un titolare gestisce nome, link e rimuove dipendenti, ma non aggiunge
           // nessuno di sua iniziativa e non cambia i titolari.
           || (isTitolareOf(resource.data)
-            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'members', 'memberNames', 'inviteCode', 'updatedAt'])
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'members', 'memberNames', 'inviteCode', 'inviteExpiresAt', 'updatedAt'])
             && resource.data.members.hasAll(request.resource.data.members))
           // Ingresso: ci si aggiunge da soli presentando il codice di invito.
           || (!(request.auth.uid in resource.data.members)
             && request.resource.data.joinCode == resource.data.inviteCode
+            && (!('inviteExpiresAt' in resource.data) || request.time < resource.data.inviteExpiresAt)
             && request.resource.data.members == resource.data.members.concat([request.auth.uid])
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['members', 'memberNames', 'joinCode', 'updatedAt'])
             && onlyOwnMemberEntry(request.auth.uid))
@@ -293,7 +296,8 @@ service cloud.firestore {
       allow get: if signedIn();
       allow list: if false;
       allow create, update: if signedIn()
-        && request.resource.data.keys().hasOnly(['agendaId', 'name', 'ownerName', 'kind'])
+        && request.resource.data.keys().hasOnly(['agendaId', 'name', 'ownerName', 'kind', 'expiresAt'])
+        && (!('expiresAt' in request.resource.data) || request.resource.data.expiresAt is timestamp)
         && (!('kind' in request.resource.data) || request.resource.data.kind in ['casa', 'lavoro'])
         && isManagerAfter(request.resource.data.agendaId)
         && getAfter(agendaPath(request.resource.data.agendaId)).data.inviteCode == code;

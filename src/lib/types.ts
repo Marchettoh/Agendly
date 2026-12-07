@@ -118,6 +118,8 @@ export interface Agenda {
   admins?: string[];
   memberNames: Record<string, string>;
   inviteCode: string;
+  /** Scadenza del link di invito (assente negli spazi creati prima della scadenza automatica) */
+  inviteExpiresAt?: Timestamp;
   /** Scrittura locale non ancora confermata dal server */
   pending?: boolean;
 }

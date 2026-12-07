@@ -1,4 +1,5 @@
 import { initializeApp, type FirebaseApp } from 'firebase/app';
+import { initializeAppCheck, ReCaptchaEnterpriseProvider } from 'firebase/app-check';
 import { connectAuthEmulator, getAuth, GoogleAuthProvider, type Auth } from 'firebase/auth';
 import {
   connectFirestoreEmulator,
@@ -20,6 +21,8 @@ const config = {
 export const useEmulators = import.meta.env.VITE_USE_EMULATORS === 'true';
 export const isFirebaseConfigured = Boolean(config.apiKey && config.projectId && config.appId);
 export const vapidKey = import.meta.env.VITE_FIREBASE_VAPID_KEY ?? '';
+/** Chiave del sito reCAPTCHA Enterprise per App Check: se assente, App Check resta spento. */
+const appCheckSiteKey = import.meta.env.VITE_APPCHECK_SITE_KEY ?? '';
 export const firebaseConfig = config;
 
 let app: FirebaseApp | null = null;
@@ -28,6 +31,13 @@ let db: Firestore | null = null;
 
 if (isFirebaseConfigured) {
   app = initializeApp(config);
+  // App Check: solo l'app vera (non script o bot) può usare database, login e funzioni.
+  if (appCheckSiteKey) {
+    if (import.meta.env.DEV || useEmulators) {
+      (self as unknown as { FIREBASE_APPCHECK_DEBUG_TOKEN?: boolean | string }).FIREBASE_APPCHECK_DEBUG_TOKEN = import.meta.env.VITE_APPCHECK_DEBUG_TOKEN || true;
+    }
+    initializeAppCheck(app, { provider: new ReCaptchaEnterpriseProvider(appCheckSiteKey), isTokenAutoRefreshEnabled: true });
+  }
   auth = getAuth(app);
   auth.languageCode = 'it';
   db = initializeFirestore(app, {
