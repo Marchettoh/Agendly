@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { AlarmClock, CalendarDays, Check, ChevronDown, Info, ListTodo } from 'lucide-react';
+import { AlarmClock, CalendarDays, Check, ChevronDown, Info, ListTodo, Plus, X } from 'lucide-react';
 import { SpaceIcon } from '../components/Spaces';
 import { Toggle } from '../components/ui/Toggle';
 import { canEditItem, isTitolare, isWorkSpace, roleOf, spaceKind, ROLE_LABELS } from '../lib/spaces';
@@ -15,7 +15,10 @@ import { PageLoader } from '../components/ui/Spinner';
 import { useAuth } from '../contexts/AuthContext';
 import { useData } from '../contexts/DataContext';
 import { useToast } from '../contexts/ToastContext';
-import { createItem, toInput, updateItem, type WorkFields } from '../lib/items';
+import { createItem, detachOccurrence, toInput, updateItem, type WorkFields } from '../lib/items';
+import { reminderLimit } from '../lib/plans';
+import { describeRule } from '../lib/rule';
+import { weekday } from '../../functions/src/shared/recurrence';
 import { errorMessage } from '../lib/errors';
 import { waitForNewItemDelivery } from '../lib/messaging';
 import {
@@ -25,7 +28,10 @@ import {
   PRIORITY_LABELS,
   RECURRENCES,
   RECURRENCE_LABELS,
+  RECURRENCE_UNITS,
   REMINDER_PRESETS,
+  WEEKDAYS_SHORT,
+  reminderLabel,
   STATUSES,
   STATUS_LABELS,
 } from '../lib/labels';
@@ -55,7 +61,11 @@ function defaults(type: ItemType, date: string): ItemInput {
     priority: 'media',
     status: 'da_fare',
     reminderMinutes: type === 'attivita' ? null : 15,
+    extraReminders: [],
     recurrence: 'none',
+    repeatEvery: 1,
+    repeatDays: null,
+    repeatUntil: null,
   };
 }
 
@@ -74,10 +84,12 @@ export default function ItemFormPage() {
   const { id } = useParams();
   const [params] = useSearchParams();
   const { user } = useAuth();
-  const { getItem, itemsLoading, timezone, profile, agendas, defaultAgendaId, agendaName, getAgenda, hasWork } = useData();
+  const { getItem, itemsLoading, timezone, profile, agendas, defaultAgendaId, agendaName, getAgenda, hasWork, effectivePlan, limitsActive } = useData();
   const toast = useToast();
   const navigate = useNavigate();
   const editing = id ? getItem(id) : undefined;
+  // Modifica di una sola occorrenza di una serie: ?data=YYYY-MM-DD&solo=1
+  const onlyDate = editing && editing.recurrence !== 'none' && params.get('solo') === '1' ? params.get('data') : null;
   const initialType = (params.get('tipo') as ItemType) || 'evento';
 
   const [form, setForm] = useState<ItemInput>(() => defaults(initialType, params.get('data') ?? todayKey(timezone)));
@@ -92,11 +104,17 @@ export default function ItemFormPage() {
   const [loaded, setLoaded] = useState(!id);
   const [assignees, setAssignees] = useState<string[]>(() => (user ? [user.uid] : []));
   const [teamVisible, setTeamVisible] = useState(false);
+  const [extra, setExtra] = useState<number[]>([]);
+  const [hasUntil, setHasUntil] = useState(false);
+  const maxReminders = reminderLimit(effectivePlan);
 
   useEffect(() => {
     if (!editing || loaded) return;
-    const input = toInput(editing);
+    const base = toInput(editing);
+    const input = onlyDate ? { ...base, date: onlyDate, endDate: base.endDate ? addDaysKey(onlyDate, diffDaysKey(base.endDate, base.date)) : null } : base;
     setForm(input);
+    setExtra(input.extraReminders ?? []);
+    setHasUntil(!!input.repeatUntil);
     setHasTime(input.time !== null);
     setHasEnd(!!(input.endDate || input.endTime));
     if (input.reminderMinutes === null) setReminder('none');
@@ -109,7 +127,7 @@ export default function ItemFormPage() {
     setTeamVisible(editing.visibility === 'team');
     setShowMore(true);
     setLoaded(true);
-  }, [editing, loaded, user]);
+  }, [editing, loaded, user, onlyDate]);
 
   const reminderMinutes = useMemo(() => {
     if (reminder === 'none') return null;
@@ -165,6 +183,7 @@ export default function ItemFormPage() {
       else if (endDate === form.date && hasTime && form.time && form.endTime && form.endTime <= form.time) errs.end = 'L’ora di fine deve essere dopo l’ora di inizio.';
     }
     if (reminder === 'custom' && (!custom.amount || custom.amount <= 0)) errs.reminder = 'Indica un anticipo valido.';
+    if (form.recurrence !== 'none' && hasUntil && (!form.repeatUntil || form.repeatUntil < form.date)) errs.until = 'La ripetizione deve finire dopo la prima data.';
     if (isWork && amTitolare && !teamVisible && assignees.length === 0) errs.assignees = 'Scegli almeno una persona.';
     setErrors(errs);
     if (Object.keys(errs).length || !user) return;
@@ -175,6 +194,8 @@ export default function ItemFormPage() {
       endDate: hasEnd ? (form.endDate ?? form.date) : null,
       endTime: hasEnd ? form.endTime : null,
       reminderMinutes,
+      extraReminders: reminderMinutes === null ? [] : extra.slice(0, Math.max(0, maxReminders - 1)),
+      repeatUntil: hasUntil ? form.repeatUntil : null,
     };
     const agendaId = chosenAgendaId;
     // Solo il titolare decide assegnatari e visibilità; il dipendente crea impegni solo per sé.
@@ -186,7 +207,13 @@ export default function ItemFormPage() {
         : { assignees: [user.uid], visibility: 'assegnati' };
     setSaving(true);
     try {
-      if (editing) {
+      if (editing && onlyDate) {
+        const authorName = profile?.displayName || user.displayName || user.email || '';
+        const keepWork: WorkFields | undefined = editing.assignees ? { assignees: editing.assignees, visibility: editing.visibility ?? 'assegnati' } : undefined;
+        const newId = await detachOccurrence(user.uid, editing, onlyDate, input, editing.agendaId ? { id: editing.agendaId, authorName, work: amTitolare ? work : keepWork } : undefined);
+        toast.success('Modificata solo questa volta');
+        navigate(`/voce/${newId}`, { replace: true });
+      } else if (editing) {
         await updateItem(user.uid, editing, input, amTitolare ? work : undefined);
         toast.success('Modifiche salvate');
         navigate(`/voce/${editing.id}`, { replace: true });
@@ -214,7 +241,7 @@ export default function ItemFormPage() {
 
   return (
     <form onSubmit={submit} noValidate className="pb-28 md:pb-0">
-      <PageHeader title={editing ? 'Modifica' : 'Nuovo impegno'} back />
+      <PageHeader title={onlyDate ? 'Modifica solo questa volta' : editing ? 'Modifica' : 'Nuovo impegno'} back />
       <div className="space-y-5">
         {editing
           ? editing.agendaId && (
@@ -401,8 +428,109 @@ export default function ItemFormPage() {
               </Select>
             </div>
           )}
+          {reminderMinutes !== null && (
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              {extra.map((m) => (
+                <span key={m} className="inline-flex h-9 items-center gap-1 rounded-full bg-brand-light pl-3 pr-1 text-sm font-medium text-brand dark:bg-blue-500/15 dark:text-blue-300">
+                  {reminderLabel(m)}
+                  <button type="button" aria-label={`Togli ${reminderLabel(m)}`} onClick={() => setExtra((l) => l.filter((x) => x !== m))} className="rounded-full p-1 hover:bg-white/60 dark:hover:bg-white/10">
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </span>
+              ))}
+              {extra.length < maxReminders - 1 ? (
+                <label className="relative inline-flex h-9 cursor-pointer items-center gap-1 rounded-full border border-dashed border-slate-300 px-3 text-sm font-medium text-slate-600 hover:border-brand hover:text-brand dark:border-night-border dark:text-slate-300">
+                  <Plus className="h-4 w-4" /> Altro promemoria
+                  <select
+                    aria-label="Aggiungi un altro promemoria"
+                    className="absolute inset-0 cursor-pointer opacity-0"
+                    value=""
+                    onChange={(e) => {
+                      const v = Number(e.target.value);
+                      if (v && v !== reminderMinutes) setExtra((l) => [...new Set([...l, v])]);
+                    }}
+                  >
+                    <option value="">Scegli…</option>
+                    {REMINDER_PRESETS.filter((p) => p.value !== reminderMinutes && !extra.includes(p.value)).map((p) => (
+                      <option key={p.value} value={p.value}>
+                        {p.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              ) : (
+                limitsActive && maxReminders === 1 && <span className="text-xs text-slate-500">Più promemoria per impegno con il piano Famiglia o Lavoro.</span>
+              )}
+            </div>
+          )}
           {!hasTime && reminderMinutes !== null && <p className="text-xs text-slate-500">Senza orario, il promemoria è calcolato rispetto alle 09:00 del giorno di scadenza.</p>}
         </div>
+
+        {!onlyDate && (
+          <div className="space-y-3">
+            <Select label="Ripetizione" value={form.recurrence} onChange={(e) => set('recurrence', e.target.value as ItemInput['recurrence'])}>
+              {RECURRENCES.map((r) => (
+                <option key={r} value={r}>
+                  {RECURRENCE_LABELS[r]}
+                </option>
+              ))}
+            </Select>
+            {form.recurrence !== 'none' && (
+              <div className="space-y-3 rounded-2xl border border-slate-100 bg-white p-4 dark:border-night-border dark:bg-night-card">
+                <div className="flex items-center gap-2 text-sm text-ink dark:text-slate-200">
+                  <span>Ogni</span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={99}
+                    inputMode="numeric"
+                    aria-label="Ogni quanti"
+                    value={form.repeatEvery ?? 1}
+                    onChange={(e) => set('repeatEvery', Math.max(1, Math.min(99, Number(e.target.value) || 1)))}
+                    className="h-10 w-16 rounded-xl border border-slate-200 bg-white px-2 text-center text-base dark:border-night-border dark:bg-night"
+                  />
+                  <span>{RECURRENCE_UNITS[form.recurrence][(form.repeatEvery ?? 1) === 1 ? 0 : 1]}</span>
+                </div>
+                {form.recurrence === 'weekly' && (
+                  <div className="flex flex-wrap gap-1.5" role="group" aria-label="Giorni della settimana">
+                    {WEEKDAYS_SHORT.map((label, i) => {
+                      const day = i + 1;
+                      const chosen = form.repeatDays?.length ? form.repeatDays : [weekday(form.date)];
+                      const on = chosen.includes(day);
+                      return (
+                        <button
+                          key={day}
+                          type="button"
+                          aria-pressed={on}
+                          onClick={() => {
+                            const next = on ? chosen.filter((d) => d !== day) : [...chosen, day];
+                            set('repeatDays', next.length ? next.sort() : chosen);
+                          }}
+                          className={clsx('h-10 w-11 rounded-xl text-sm font-semibold transition', on ? 'bg-brand text-white' : 'bg-slate-100 text-slate-600 dark:bg-white/5 dark:text-slate-300')}
+                        >
+                          {label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+                <label className="flex items-center justify-between gap-3 text-sm text-ink dark:text-slate-200">
+                  <span>Finisce in una data</span>
+                  <Toggle
+                    checked={hasUntil}
+                    onChange={(v) => {
+                      setHasUntil(v);
+                      if (v && !form.repeatUntil) set('repeatUntil', addDaysKey(form.date, 90));
+                    }}
+                    label="Finisce in una data"
+                  />
+                </label>
+                {hasUntil && <Input type="date" label="Ultima volta" value={form.repeatUntil ?? ''} min={form.date} onChange={(e) => set('repeatUntil', e.target.value || null)} error={errors.until} />}
+                <p className="text-xs text-slate-500">{describeRule({ ...form, repeatUntil: hasUntil ? form.repeatUntil : null }, form.date)}</p>
+              </div>
+            )}
+          </div>
+        )}
 
         <button type="button" onClick={() => setShowMore((s) => !s)} className="flex items-center gap-1 text-sm font-semibold text-brand" aria-expanded={showMore}>
           <ChevronDown className={clsx('h-4 w-4 transition', showMore && 'rotate-180')} /> {showMore ? 'Meno opzioni' : 'Altre opzioni'}
@@ -423,13 +551,6 @@ export default function ItemFormPage() {
             )}
             <Textarea label="Descrizione (facoltativa)" value={form.description} onChange={(e) => set('description', e.target.value)} placeholder="Note, indirizzo, dettagli…" maxLength={2000} />
             <div className="grid grid-cols-2 gap-3">
-              <Select label="Ripetizione" value={form.recurrence} onChange={(e) => set('recurrence', e.target.value as ItemInput['recurrence'])}>
-                {RECURRENCES.map((r) => (
-                  <option key={r} value={r}>
-                    {RECURRENCE_LABELS[r]}
-                  </option>
-                ))}
-              </Select>
               <Select label="Stato" value={form.status} onChange={(e) => set('status', e.target.value as ItemInput['status'])}>
                 {STATUSES.map((s) => (
                   <option key={s} value={s}>

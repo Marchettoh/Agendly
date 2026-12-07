@@ -1,5 +1,6 @@
 import { addDaysKey, diffDaysKey, occurrencesInRange, startOfWeekKey, todayKey, zonedToUtc } from './time';
 import type { Item, Occurrence } from './types';
+import { ruleOf } from './rule';
 
 export const URGENT_WINDOW_HOURS = 24;
 
@@ -20,7 +21,7 @@ export function expandOccurrences(items: Item[], from: string, to: string): Occu
   const out: Occurrence[] = [];
   for (const item of items) {
     const span = spanDays(item);
-    const dates = occurrencesInRange(item.date, item.recurrence, span ? addDaysKey(from, -span) : from, to, item.anchorDate ?? item.date);
+    const dates = occurrencesInRange(item.date, ruleOf(item), span ? addDaysKey(from, -span) : from, to, item.anchorDate ?? item.date);
     for (const date of dates) {
       const startAt = date === item.date ? item.startAt : zonedToUtc(date, item.time, item.timezone);
       for (let k = 0; k <= span; k++) {

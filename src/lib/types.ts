@@ -4,7 +4,7 @@ export type ItemType = 'evento' | 'attivita' | 'promemoria';
 export type Category = 'lavoro' | 'personale' | 'famiglia' | 'acquisti' | 'salute' | 'altro';
 export type Priority = 'bassa' | 'media' | 'alta' | 'urgente';
 export type Status = 'da_fare' | 'in_corso' | 'completato' | 'rinviato';
-export type Recurrence = 'none' | 'daily' | 'weekly' | 'monthly';
+export type Recurrence = 'none' | 'daily' | 'weekly' | 'monthly' | 'yearly';
 /** Tipo di agenda condivisa: Casa (famiglia) o Lavoro (azienda). */
 export type SpaceKind = 'casa' | 'lavoro';
 export type WorkVisibility = 'assegnati' | 'team';
@@ -33,6 +33,18 @@ export interface ItemDoc {
   /** Prossimo istante in cui inviare la notifica push, null se nessuna in sospeso */
   remindAt: Timestamp | null;
   recurrence: Recurrence;
+  /** Ogni N giorni/settimane/mesi/anni (assente = 1) */
+  repeatEvery?: number | null;
+  /** Solo settimanale: giorni della settimana, 1 = lunedì … 7 = domenica */
+  repeatDays?: number[] | null;
+  /** Ultima data della serie (inclusa), null = senza fine */
+  repeatUntil?: string | null;
+  /** Occorrenze saltate (eliminate o modificate singolarmente) */
+  skipDates?: string[];
+  /** Promemoria aggiuntivi oltre a reminderMinutes (minuti prima), al massimo 4 */
+  extraReminders?: number[];
+  /** Anticipo (minuti) a cui si riferisce remindAt, per sapere quale occorrenza annunciare */
+  remindOffset?: number | null;
   /** Data della prima occorrenza della serie, base per calcolare le ricorrenze */
   anchorDate?: string;
   /** Fine facoltativa: endDate solo se diversa da date (più giorni), endTime nello stesso fuso */
@@ -86,6 +98,10 @@ export interface ItemInput {
   status: Status;
   reminderMinutes: number | null;
   recurrence: Recurrence;
+  repeatEvery?: number | null;
+  repeatDays?: number[] | null;
+  repeatUntil?: string | null;
+  extraReminders?: number[];
 }
 
 export type ThemePref = 'system' | 'light' | 'dark';

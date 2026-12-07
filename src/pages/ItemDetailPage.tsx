@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { Bell, CalendarClock, CalendarDays, Check, Clock, Eye, Lock, Pencil, Repeat, RotateCcw, Tag, Trash2, UserRound } from 'lucide-react';
 import { SpaceIcon } from '../components/Spaces';
 import { assigneeNames, canDeleteItem, canEditItem, spaceKind } from '../lib/spaces';
@@ -16,9 +16,10 @@ import { useAuth } from '../contexts/AuthContext';
 import { useData } from '../contexts/DataContext';
 import { useToast } from '../contexts/ToastContext';
 import { useItemActions } from '../hooks/useItemActions';
-import { deleteItem, setItemStatus } from '../lib/items';
+import { deleteItem, setItemStatus, skipOccurrence } from '../lib/items';
+import { describeRule } from '../lib/rule';
 import { errorMessage } from '../lib/errors';
-import { CATEGORY_LABELS, RECURRENCE_LABELS, STATUSES, STATUS_LABELS, TYPE_LABELS, reminderLabel } from '../lib/labels';
+import { CATEGORY_LABELS, STATUSES, STATUS_LABELS, TYPE_LABELS, remindersLabel } from '../lib/labels';
 import { isOverdue } from '../lib/selectors';
 import { capitalize, formatDateKey, formatInTz, relativeDayLabel } from '../lib/time';
 import type { ReactNode } from 'react';
@@ -45,7 +46,8 @@ export default function ItemDetailPage() {
   const { toggle, move, busyId } = useItemActions();
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [moving, setMoving] = useState(false);
-  const [deleting, setDeleting] = useState(false);
+  const [deleting, setDeleting] = useState<'one' | 'all' | null>(null);
+  const [params] = useSearchParams();
   const item = getItem(id);
 
   if (itemsLoading) return <PageLoader />;
@@ -58,6 +60,9 @@ export default function ItemDetailPage() {
     );
 
   const done = item.status === 'completato';
+  const recurring = item.recurrence !== 'none';
+  // Occorrenza aperta dall'agenda (per le serie): di default quella corrente
+  const occDate = recurring && params.get('data') && params.get('data')! >= item.date ? params.get('data')! : item.date;
   const overdue = isOverdue(item, timezone);
   const agenda = getAgenda(item.agendaId);
   const kind = item.agendaId ? spaceKind(agenda) : null;
@@ -75,16 +80,23 @@ export default function ItemDetailPage() {
     }
   };
 
-  const remove = async () => {
+  const remove = async (which: 'one' | 'all') => {
     if (!user) return;
-    setDeleting(true);
+    setDeleting(which);
     try {
-      await deleteItem(user.uid, item);
-      toast.success('Impegno eliminato');
-      navigate('/oggi', { replace: true });
+      if (which === 'one' && recurring) {
+        const r = await skipOccurrence(user.uid, item, occDate);
+        toast.success(r === 'deleted' ? 'Impegno eliminato' : `Eliminato solo ${relativeDayLabel(occDate, timezone).toLowerCase()}`);
+        if (r === 'deleted') navigate('/oggi', { replace: true });
+        else navigate(-1);
+      } else {
+        await deleteItem(user.uid, item);
+        toast.success('Impegno eliminato');
+        navigate('/oggi', { replace: true });
+      }
     } catch (e) {
       toast.error(errorMessage(e));
-      setDeleting(false);
+      setDeleting(null);
     }
   };
 
@@ -117,7 +129,7 @@ export default function ItemDetailPage() {
 
         <div className="mt-3 divide-y divide-slate-100 dark:divide-night-border">
           <Row icon={<CalendarDays className="h-5 w-5" />} label={item.type === 'evento' ? 'Data' : 'Scadenza'}>
-            {capitalize(formatDateKey(item.date, 'EEEE d MMMM yyyy'))}
+            {capitalize(formatDateKey(occDate, 'EEEE d MMMM yyyy'))}
           </Row>
           <Row icon={<Clock className="h-5 w-5" />} label="Ora">
             {item.time ? `${item.time}${item.timezone !== timezone ? ` (${item.timezone})` : ''}` : 'In giornata, senza orario'}
@@ -149,11 +161,16 @@ export default function ItemDetailPage() {
             {CATEGORY_LABELS[item.category]}
           </Row>
           <Row icon={<Bell className="h-5 w-5" />} label="Promemoria">
-            {reminderLabel(item.reminderMinutes)}
+            {remindersLabel(item.reminderMinutes, item.extraReminders)}
             {item.remindAt && <span className="block text-sm text-slate-500">Prossimo avviso: {formatInTz(item.remindAt, timezone, "EEE d MMM 'alle' HH:mm")}</span>}
           </Row>
           <Row icon={<Repeat className="h-5 w-5" />} label="Ripetizione">
-            {RECURRENCE_LABELS[item.recurrence]}
+            {describeRule(item, item.anchorDate ?? item.date)}
+            {recurring && editable && (
+              <Link to={`/voce/${item.id}/modifica?data=${occDate}&solo=1`} className="mt-1 block text-sm font-semibold text-brand hover:underline">
+                Modifica solo questa volta
+              </Link>
+            )}
           </Row>
           <Row icon={<Tag className="h-5 w-5" />} label="Stato">
             <div className="mt-1 flex flex-wrap gap-2">
@@ -181,7 +198,7 @@ export default function ItemDetailPage() {
       {editable && (
       <div className="grid gap-2 sm:grid-cols-2">
         <Button size="lg" variant={done ? 'outline' : 'success'} icon={done ? <RotateCcw className="h-5 w-5" /> : <Check className="h-5 w-5" />} loading={busyId === item.id} onClick={() => toggle(item)}>
-          {done ? 'Segna come da fare' : item.recurrence !== 'none' ? 'Completa questa occorrenza' : 'Completa'}
+          {done ? 'Segna come da fare' : recurring ? 'Completa questa occorrenza' : 'Completa'}
         </Button>
         <Button size="lg" variant="secondary" icon={<CalendarClock className="h-5 w-5" />} onClick={() => setMoving(true)}>
           Sposta data
@@ -196,15 +213,32 @@ export default function ItemDetailPage() {
 
       <MoveSheet item={moving ? item : null} timezone={timezone} onClose={() => setMoving(false)} onMove={move} />
       <Sheet open={confirmDelete} onClose={() => setConfirmDelete(false)} title="Eliminare questo impegno?">
-        <p className="mb-5 text-sm text-slate-600 dark:text-slate-300">“{item.title}” verrà eliminato definitivamente{item.recurrence !== 'none' ? ', insieme a tutte le ripetizioni future' : ''}.</p>
-        <div className="flex gap-3">
-          <Button variant="ghost" size="lg" block onClick={() => setConfirmDelete(false)}>
-            Annulla
-          </Button>
-          <Button variant="danger" size="lg" block loading={deleting} onClick={remove}>
-            Elimina
-          </Button>
-        </div>
+        {recurring ? (
+          <div className="space-y-3">
+            <p className="text-sm text-slate-600 dark:text-slate-300">“{item.title}” si ripete. Cosa vuoi eliminare?</p>
+            <Button variant="outline" size="lg" block loading={deleting === 'one'} onClick={() => remove('one')}>
+              Solo {relativeDayLabel(occDate, timezone).toLowerCase()} ({formatDateKey(occDate, 'd MMM')})
+            </Button>
+            <Button variant="danger" size="lg" block loading={deleting === 'all'} onClick={() => remove('all')}>
+              Tutta la serie
+            </Button>
+            <Button variant="ghost" size="lg" block onClick={() => setConfirmDelete(false)}>
+              Annulla
+            </Button>
+          </div>
+        ) : (
+          <>
+            <p className="mb-5 text-sm text-slate-600 dark:text-slate-300">“{item.title}” verrà eliminato definitivamente.</p>
+            <div className="flex gap-3">
+              <Button variant="ghost" size="lg" block onClick={() => setConfirmDelete(false)}>
+                Annulla
+              </Button>
+              <Button variant="danger" size="lg" block loading={deleting === 'all'} onClick={() => remove('all')}>
+                Elimina
+              </Button>
+            </div>
+          </>
+        )}
       </Sheet>
     </>
   );

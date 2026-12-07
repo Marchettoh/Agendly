@@ -1,18 +1,12 @@
 import type { Item } from './types';
+import { toRRule } from '../../functions/src/shared/recurrence';
+import { ruleOf } from './rule';
 
 /**
  * Esporta impegni in formato iCalendar (RFC 5545), leggibile da Google Calendar,
  * Apple Calendario e Outlook. Gli orari restano nel fuso in cui sono stati creati
  * (TZID), così le ricorrenze mantengono l'ora locale anche con l'ora legale.
  */
-
-const RRULE: Record<string, string | null> = {
-  none: null,
-  daily: 'FREQ=DAILY',
-  weekly: 'FREQ=WEEKLY',
-  monthly: 'FREQ=MONTHLY',
-  yearly: 'FREQ=YEARLY',
-};
 
 export function escapeText(s: string): string {
   return s.replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
@@ -47,7 +41,7 @@ function addHour(time: string): { time: string; nextDay: boolean } {
 }
 
 type IcsItem = Pick<Item, 'id' | 'title' | 'description' | 'date' | 'time' | 'timezone' | 'recurrence' | 'status'> &
-  Partial<Pick<Item, 'endDate' | 'endTime' | 'updatedAt' | 'anchorDate'>> & { rrule?: string | null; exdates?: string[] };
+  Partial<Pick<Item, 'endDate' | 'endTime' | 'updatedAt' | 'anchorDate' | 'repeatEvery' | 'repeatDays' | 'repeatUntil' | 'skipDates'>>;
 
 export function itemToVEvent(item: IcsItem, domain = 'agendly.app', now = new Date()): string[] {
   const start = item.anchorDate && item.recurrence !== 'none' ? item.anchorDate : item.date;
@@ -65,9 +59,9 @@ export function itemToVEvent(item: IcsItem, domain = 'agendly.app', now = new Da
     lines.push(`DTSTART;VALUE=DATE:${compactDate(start)}`);
     lines.push(`DTEND;VALUE=DATE:${compactDate(addDays(item.endDate ?? start, 1))}`);
   }
-  const rrule = item.rrule ?? RRULE[item.recurrence] ?? null;
+  const rrule = toRRule(ruleOf(item));
   if (rrule) lines.push(`RRULE:${rrule}`);
-  for (const ex of item.exdates ?? []) {
+  for (const ex of item.recurrence !== 'none' ? (item.skipDates ?? []) : []) {
     lines.push(item.time ? `EXDATE;TZID=${item.timezone || 'Europe/Rome'}:${compactDate(ex)}T${compactTime(item.time)}` : `EXDATE;VALUE=DATE:${compactDate(ex)}`);
   }
   lines.push(`SUMMARY:${escapeText(item.title)}`);

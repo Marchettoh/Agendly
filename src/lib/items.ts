@@ -15,7 +15,9 @@ import {
   type DocumentSnapshot,
 } from 'firebase/firestore';
 import { getFirebase } from './firebase';
-import { DEFAULT_REMINDER_TIME, addDaysKey, diffDaysKey, nextOccurrenceDate, nextRecurringDate, todayKey, zonedToUtc } from './time';
+import { DEFAULT_REMINDER_TIME, addDaysKey, diffDaysKey, nextRecurringDate, todayKey, zonedToUtc } from './time';
+import { occurrenceOnOrAfter, occurrences } from '../../functions/src/shared/recurrence';
+import { ruleOf } from './rule';
 import type { Item, ItemDoc, ItemInput, Recurrence, Status, WorkVisibility } from './types';
 
 /** Campi degli impegni negli spazi Lavoro: a chi è assegnato e chi lo vede. */
@@ -34,12 +36,41 @@ function withDate(input: ItemInput, date: string): ItemInput {
   return { ...input, date, endDate };
 }
 
-/** endDate viene salvata solo se diversa dalla data di inizio. */
+/**
+ * endDate viene salvata solo se diversa dalla data di inizio. I campi della ricorrenza vengono
+ * ripuliti (giorni solo per il settimanale, "ogni N" tra 1 e 99, data di fine non prima dell'inizio)
+ * e i promemoria aggiuntivi deduplicati (massimo 4).
+ */
 function normalizeEnd(input: ItemInput): ItemInput {
   let endDate = input.endDate ?? null;
   if (endDate && endDate <= input.date) endDate = null;
-  return { ...input, endDate, endTime: input.endTime ?? null };
+  const repeating = input.recurrence !== 'none';
+  const days = input.recurrence === 'weekly' ? [...new Set((input.repeatDays ?? []).filter((d) => d >= 1 && d <= 7))].sort() : [];
+  const until = repeating && input.repeatUntil && input.repeatUntil >= input.date ? input.repeatUntil : null;
+  const extra = [...new Set((input.extraReminders ?? []).filter((m) => Number.isInteger(m) && m > 0 && m !== input.reminderMinutes))].slice(0, 4);
+  return {
+    ...input,
+    endDate,
+    endTime: input.endTime ?? null,
+    repeatEvery: repeating ? Math.max(1, Math.min(99, Math.floor(input.repeatEvery ?? 1))) : 1,
+    repeatDays: days.length ? days : null,
+    repeatUntil: until,
+    extraReminders: input.reminderMinutes === null ? [] : extra,
+  };
 }
+
+/** La data della voce deve essere un'occorrenza valida della serie (es. un giorno scelto della settimana). */
+function snapToSeries(input: ItemInput, anchorDate: string, skipDates: string[]): ItemInput {
+  if (input.recurrence === 'none') return input;
+  const first = occurrenceOnOrAfter(anchorDate, ruleOf({ ...input, skipDates }), input.date);
+  return first && first !== input.date ? withDate(input, first) : input;
+}
+
+const ruleChanged = (a: ItemInput, b: Item) =>
+  a.recurrence !== b.recurrence ||
+  (a.repeatEvery ?? 1) !== (b.repeatEvery ?? 1) ||
+  (a.repeatDays ?? []).join() !== (b.repeatDays ?? []).join() ||
+  (a.repeatUntil ?? null) !== (b.repeatUntil ?? null);
 
 /**
  * Le scritture Firestore vengono applicate subito alla cache locale, ma la Promise
@@ -58,40 +89,65 @@ export function reminderInstant(date: string, time: string | null, tz: string, m
   return new Date(zonedToUtc(date, time ?? DEFAULT_REMINDER_TIME, tz).getTime() - minutes * 60_000);
 }
 
-/** Prossimo istante futuro in cui inviare il promemoria (considera le ricorrenze). */
-export function computeRemindAt(
+/** Anticipi dei promemoria di una voce (principale + aggiuntivi), senza duplicati, dal più lontano. */
+export function reminderOffsets(fields: { reminderMinutes: number | null; extraReminders?: number[] | null }): number[] {
+  const all = [fields.reminderMinutes, ...(fields.extraReminders ?? [])].filter((m): m is number => typeof m === 'number' && m > 0);
+  return [...new Set(all)].sort((a, b) => b - a);
+}
+
+/**
+ * Prossimo promemoria futuro: istante e anticipo a cui si riferisce. Considera tutti gli anticipi
+ * e le ricorrenze (ogni N, giorni della settimana, data di fine, date saltate).
+ */
+export function nextReminderAt(
   fields: {
     date: string;
     anchorDate?: string;
     time: string | null;
     timezone: string;
     reminderMinutes: number | null;
+    extraReminders?: number[] | null;
     recurrence: Recurrence;
+    repeatEvery?: number | null;
+    repeatDays?: number[] | null;
+    repeatUntil?: string | null;
+    skipDates?: string[];
     status: Status;
   },
   now = new Date(),
-): Date | null {
-  if (fields.reminderMinutes === null || fields.status === 'completato') return null;
-  const anchor = fields.anchorDate ?? fields.date;
-  for (let step = 0; step < 5000; step++) {
-    const date = fields.recurrence === 'none' ? fields.date : nextOccurrenceDate(anchor, fields.recurrence, step);
-    if (date < fields.date) continue;
-    const at = reminderInstant(date, fields.time, fields.timezone, fields.reminderMinutes);
-    if (at.getTime() > now.getTime()) return at;
-    if (fields.recurrence === 'none') return null;
+): { at: Date; offset: number } | null {
+  const offsets = reminderOffsets(fields);
+  if (!offsets.length || fields.status === 'completato') return null;
+  const rule = ruleOf(fields);
+  const dates = rule.recurrence === 'none' ? [fields.date] : occurrences(fields.anchorDate ?? fields.date, rule, fields.date, '9999-12-31', 400);
+  let best: { at: Date; offset: number } | null = null;
+  for (const date of dates) {
+    const start = reminderInstant(date, fields.time, fields.timezone, 0).getTime();
+    if (best && start - offsets[0] * 60_000 > best.at.getTime()) break;
+    for (const offset of offsets) {
+      const at = start - offset * 60_000;
+      if (at > now.getTime() && (!best || at < best.at.getTime())) best = { at: new Date(at), offset };
+    }
   }
-  return null;
+  return best;
 }
 
-function derived(input: ItemInput, timezone: string, anchorDate: string) {
+/** Prossimo istante futuro in cui inviare il promemoria (considera ricorrenze e più anticipi). */
+export function computeRemindAt(fields: Parameters<typeof nextReminderAt>[0], now = new Date()): Date | null {
+  return nextReminderAt(fields, now)?.at ?? null;
+}
+
+function derived(input: ItemInput, timezone: string, anchorDate: string, skipDates: string[] = []) {
   const startAt = zonedToUtc(input.date, input.time, timezone);
-  const remindAt = computeRemindAt({ ...input, anchorDate, timezone });
+  const next = nextReminderAt({ ...input, anchorDate, timezone, skipDates });
+  const remindAt = next?.at ?? null;
   const hasEnd = !!(input.endDate || input.endTime);
   const endAt = hasEnd ? zonedToUtc(input.endDate ?? input.date, input.endTime ?? '23:59', timezone) : null;
   return {
     startAt: Timestamp.fromDate(startAt),
     endAt: endAt ? Timestamp.fromDate(endAt) : null,
     remindAt: remindAt ? Timestamp.fromDate(remindAt) : null,
+    remindOffset: next?.offset ?? null,
   };
 }
 
@@ -176,7 +232,7 @@ export async function createItem(
 ): Promise<string> {
   const ref = doc(itemsCol(uid, agenda?.id ?? null));
   const anchorDate = rawInput.date;
-  const input = advanceIfRecurringCompleted(normalizeEnd(rawInput), anchorDate, timezone);
+  const input = advanceIfRecurringCompleted(snapToSeries(normalizeEnd(rawInput), anchorDate, []), anchorDate, timezone, []);
   const data = {
     ...input,
     ...(agenda ? { createdBy: uid, createdByName: agenda.authorName.slice(0, 80) } : {}),
@@ -194,17 +250,24 @@ export async function createItem(
   return ref.id;
 }
 
-/** Completare una voce ricorrente la sposta alla prossima occorrenza invece di chiuderla. */
-function advanceIfRecurringCompleted(input: ItemInput, anchorDate: string, timezone: string): ItemInput {
+/**
+ * Completare una voce ricorrente la sposta alla prossima occorrenza invece di chiuderla.
+ * Se la serie è finita (data di fine superata) la voce resta completata.
+ */
+function advanceIfRecurringCompleted(input: ItemInput, anchorDate: string, timezone: string, skipDates: string[]): ItemInput {
   if (input.recurrence === 'none' || input.status !== 'completato') return input;
-  return { ...withDate(input, nextRecurringDate(anchorDate, input.date, input.recurrence, todayKey(timezone))), status: 'da_fare' };
+  const next = nextRecurringDate(anchorDate, input.date, ruleOf({ ...input, skipDates }), todayKey(timezone));
+  return next ? { ...withDate(input, next), status: 'da_fare' } : input;
 }
 
 /** `work` va passato solo da un titolare che riassegna l'impegno: altrimenti i campi restano invariati. */
 export async function updateItem(uid: string, item: Item, rawInput: ItemInput, work?: WorkFields): Promise<void> {
-  const seriesChanged = rawInput.date !== item.date || rawInput.recurrence !== item.recurrence;
-  const anchorDate = seriesChanged ? rawInput.date : (item.anchorDate ?? item.date);
-  const input = advanceIfRecurringCompleted(normalizeEnd(rawInput), anchorDate, item.timezone);
+  const normalized = normalizeEnd(rawInput);
+  const seriesChanged = normalized.date !== item.date || ruleChanged(normalized, item);
+  const anchorDate = seriesChanged ? normalized.date : (item.anchorDate ?? item.date);
+  // Cambiando la serie le eccezioni precedenti non hanno più senso; quelle future restano se la serie è la stessa.
+  const skipDates = seriesChanged ? [] : (item.skipDates ?? []);
+  const input = advanceIfRecurringCompleted(snapToSeries(normalized, anchorDate, skipDates), anchorDate, item.timezone, skipDates);
   const wasCompleted = item.status === 'completato';
   const isCompleted = input.status === 'completato';
   await commit(
@@ -214,7 +277,8 @@ export async function updateItem(uid: string, item: Item, rawInput: ItemInput, w
       anchorDate,
       title: input.title.trim(),
       description: input.description.trim(),
-      ...derived(input, item.timezone, anchorDate),
+      skipDates,
+      ...derived(input, item.timezone, anchorDate, skipDates),
       completedAt: isCompleted ? (wasCompleted ? item.completedAt : serverTimestamp()) : null,
       updatedAt: serverTimestamp(),
     }),
@@ -234,7 +298,11 @@ export function toInput(item: Item): ItemInput {
     priority: item.priority,
     status: item.status,
     reminderMinutes: item.reminderMinutes,
+    extraReminders: item.extraReminders ?? [],
     recurrence: item.recurrence,
+    repeatEvery: item.repeatEvery ?? 1,
+    repeatDays: item.repeatDays ?? null,
+    repeatUntil: item.repeatUntil ?? null,
   };
 }
 
@@ -244,7 +312,49 @@ export function toInput(item: Item): ItemInput {
  */
 export async function completeItem(uid: string, item: Item): Promise<string | null> {
   await updateItem(uid, item, { ...toInput(item), status: 'completato' });
-  return item.recurrence !== 'none' ? nextRecurringDate(item.anchorDate ?? item.date, item.date, item.recurrence, todayKey(item.timezone)) : null;
+  return item.recurrence !== 'none' ? nextRecurringDate(item.anchorDate ?? item.date, item.date, ruleOf(item), todayKey(item.timezone)) : null;
+}
+
+/**
+ * Elimina una sola occorrenza di una serie: la data viene saltata. Se è l'occorrenza corrente
+ * la serie avanza alla successiva; se non ce ne sono altre, la voce viene eliminata.
+ */
+export async function skipOccurrence(uid: string, item: Item, date: string): Promise<'skipped' | 'deleted'> {
+  const skipDates = [...new Set([...(item.skipDates ?? []), date])].sort().slice(-200);
+  const anchorDate = item.anchorDate ?? item.date;
+  const rule = ruleOf({ ...item, skipDates });
+  const current = occurrenceOnOrAfter(anchorDate, rule, item.date);
+  if (!current) {
+    await deleteItem(uid, item);
+    return 'deleted';
+  }
+  const input = current !== item.date ? withDate(toInput(item), current) : toInput(item);
+  await commit(
+    updateDoc(itemRef(uid, item), {
+      ...input,
+      skipDates,
+      ...derived(input, item.timezone, anchorDate, skipDates),
+      updatedAt: serverTimestamp(),
+    }),
+  );
+  return 'skipped';
+}
+
+/**
+ * Modifica una sola occorrenza: la serie la salta e nasce un impegno a sé con le modifiche.
+ * Restituisce l'id del nuovo impegno.
+ */
+export async function detachOccurrence(
+  uid: string,
+  item: Item,
+  date: string,
+  changes: ItemInput,
+  agenda?: { id: string; authorName: string; work?: WorkFields },
+): Promise<string> {
+  const single: ItemInput = { ...changes, recurrence: 'none', repeatEvery: 1, repeatDays: null, repeatUntil: null };
+  const newId = await createItem(uid, single, item.timezone, agenda ?? (item.agendaId ? { id: item.agendaId, authorName: item.createdByName ?? '', work: item.assignees ? { assignees: item.assignees, visibility: item.visibility ?? 'assegnati' } : undefined } : undefined));
+  await skipOccurrence(uid, item, date);
+  return newId;
 }
 
 export async function reopenItem(uid: string, item: Item): Promise<void> {

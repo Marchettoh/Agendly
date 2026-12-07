@@ -40,6 +40,7 @@ service cloud.firestore {
       return d.keys().hasOnly([
           'type', 'title', 'description', 'date', 'time', 'timezone', 'startAt', 'category', 'priority',
           'status', 'reminderMinutes', 'remindAt', 'recurrence', 'anchorDate', 'endDate', 'endTime', 'endAt',
+          'repeatEvery', 'repeatDays', 'repeatUntil', 'skipDates', 'extraReminders', 'remindOffset',
           'createdBy', 'createdByName', 'assignees', 'visibility', 'completedAt', 'createdAt', 'updatedAt'
         ])
         && d.keys().hasAll(['type', 'title', 'date', 'timezone', 'startAt', 'category', 'priority', 'status', 'recurrence'])
@@ -53,7 +54,13 @@ service cloud.firestore {
         && d.category in ['lavoro', 'personale', 'famiglia', 'acquisti', 'salute', 'altro']
         && d.priority in ['bassa', 'media', 'alta', 'urgente']
         && d.status in ['da_fare', 'in_corso', 'completato', 'rinviato']
-        && d.recurrence in ['none', 'daily', 'weekly', 'monthly']
+        && d.recurrence in ['none', 'daily', 'weekly', 'monthly', 'yearly']
+        && (!('repeatEvery' in d) || d.repeatEvery == null || (d.repeatEvery is int && d.repeatEvery >= 1 && d.repeatEvery <= 99))
+        && (!('repeatDays' in d) || d.repeatDays == null || (d.repeatDays is list && d.repeatDays.size() <= 7))
+        && (!('repeatUntil' in d) || d.repeatUntil == null || (d.repeatUntil is string && d.repeatUntil.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')))
+        && (!('skipDates' in d) || (d.skipDates is list && d.skipDates.size() <= 200))
+        && (!('extraReminders' in d) || (d.extraReminders is list && d.extraReminders.size() <= 4))
+        && (!('remindOffset' in d) || d.remindOffset == null || (d.remindOffset is int && d.remindOffset >= 0))
         && (!('anchorDate' in d) || (d.anchorDate is string && d.anchorDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')))
         && (!('endDate' in d) || d.endDate == null
             || (d.endDate is string && d.endDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') && d.endDate >= d.date))

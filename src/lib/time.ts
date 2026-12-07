@@ -1,7 +1,7 @@
-import { addDays, addMonths, addWeeks, differenceInCalendarDays, parseISO, format as formatPlain } from 'date-fns';
+import { addDays, addMonths, differenceInCalendarDays, parseISO, format as formatPlain } from 'date-fns';
 import { it } from 'date-fns/locale';
 import { formatInTimeZone, fromZonedTime } from 'date-fns-tz';
-import type { Recurrence } from './types';
+import { asRule, nextOccurrence, occurrences, type RuleLike } from '../../functions/src/shared/recurrence';
 
 export const DEFAULT_TIMEZONE = 'Europe/Rome';
 /** Ora usata come riferimento per i promemoria delle voci senza orario. */
@@ -51,48 +51,21 @@ export function diffDaysKey(a: string, b: string): number {
   return differenceInCalendarDays(parseISO(a), parseISO(b));
 }
 
-export function nextOccurrenceDate(dateKey: string, recurrence: Recurrence, step = 1): string {
-  const d = parseISO(dateKey);
-  switch (recurrence) {
-    case 'daily':
-      return formatPlain(addDays(d, step), 'yyyy-MM-dd');
-    case 'weekly':
-      return formatPlain(addWeeks(d, step), 'yyyy-MM-dd');
-    case 'monthly':
-      return formatPlain(addMonths(d, step), 'yyyy-MM-dd');
-    default:
-      return dateKey;
-  }
+/**
+ * Date delle occorrenze in [from, to] (YYYY-MM-DD inclusi), non precedenti a `base`
+ * (la posizione attuale della serie). Calcolate dall'ancoraggio: vedi functions/src/shared/recurrence.ts.
+ */
+export function occurrencesInRange(base: string, rule: RuleLike, from: string, to: string, anchor = base): string[] {
+  return occurrences(anchor, rule, base > from ? base : from, to);
 }
 
 /**
- * Date delle occorrenze in [from, to] (YYYY-MM-DD inclusi), non precedenti a `base`.
- * Le occorrenze sono calcolate dalla data di ancoraggio, così il 31 del mese non slitta al 28.
+ * Prossima occorrenza dopo `current` e non prima di `minDate` (le occorrenze perse vengono saltate).
+ * null se la serie è finita (data di fine superata).
  */
-export function occurrencesInRange(base: string, recurrence: Recurrence, from: string, to: string, anchor = base): string[] {
-  if (recurrence === 'none') return base >= from && base <= to ? [base] : [];
-  const out: string[] = [];
-  const start = base > from ? base : from;
-  let step = recurrence === 'daily' ? Math.max(0, diffDaysKey(start, anchor)) : 0;
-  let current = nextOccurrenceDate(anchor, recurrence, step);
-  for (let guard = 0; current <= to && out.length < 400 && guard < 10_000; guard++) {
-    if (current >= start) out.push(current);
-    step += 1;
-    current = nextOccurrenceDate(anchor, recurrence, step);
-  }
-  return out;
-}
-
-/** Prossima occorrenza dopo `current` e non prima di `minDate` (le occorrenze perse vengono saltate). */
-export function nextRecurringDate(anchor: string, current: string, recurrence: Recurrence, minDate: string): string {
-  if (recurrence === 'none') return current;
-  const floor = current > minDate ? current : minDate;
-  let step = recurrence === 'daily' ? Math.max(1, diffDaysKey(floor, anchor)) : 1;
-  for (let guard = 0; guard < 10_000; guard++, step++) {
-    const d = nextOccurrenceDate(anchor, recurrence, step);
-    if (d > current && d >= minDate) return d;
-  }
-  return nextOccurrenceDate(current, recurrence);
+export function nextRecurringDate(anchor: string, current: string, rule: RuleLike, minDate: string): string | null {
+  if (asRule(rule).recurrence === 'none') return current;
+  return nextOccurrence(anchor, rule, current, minDate);
 }
 
 /** Formatta una data YYYY-MM-DD in italiano, es. "lunedì 3 marzo". */
