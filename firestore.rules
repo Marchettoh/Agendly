@@ -219,11 +219,31 @@ service cloud.firestore {
         && d.memberNames is map
         && d.inviteCode is string && d.inviteCode.size() >= 16
         && (
-          (d.get('kind', 'casa') == 'casa' && !('admins' in d) && d.members.size() <= 20)
+          (d.get('kind', 'casa') == 'casa' && !('admins' in d) && d.members.size() <= 50)
           || (d.get('kind', 'casa') == 'lavoro'
             && d.get('admins', null) is list && d.ownerId in d.admins && d.members.hasAll(d.admins)
             && d.members.size() <= 100)
         );
+    }
+
+    // Abbonamenti: i limiti dei piani valgono solo quando config/billing.enforce è true
+    // (al lancio commerciale). Il piano del fondatore è scritto dal server in entitlements/{uid}.
+    function billingEnforced() {
+      return exists(/databases/$(database)/documents/config/billing)
+        && get(/databases/$(database)/documents/config/billing).data.get('enforce', false) == true;
+    }
+
+    function planOf(uid) {
+      return exists(/databases/$(database)/documents/entitlements/$(uid))
+        ? get(/databases/$(database)/documents/entitlements/$(uid)).data.get('plan', 'gratis')
+        : 'gratis';
+    }
+
+    // Persone ammesse in uno spazio secondo il piano del fondatore (Gratis: Casa 4, Lavoro 3).
+    function memberLimit(a) {
+      return !billingEnforced() ? 100
+        : isWork(a) ? (planOf(a.ownerId) == 'lavoro' ? 100 : 3)
+        : (planOf(a.ownerId) in ['famiglia', 'lavoro'] ? 50 : 4);
     }
 
     function onlyOwnMemberEntry(uid) {
@@ -253,6 +273,7 @@ service cloud.firestore {
             && request.resource.data.joinCode == resource.data.inviteCode
             && (!('inviteExpiresAt' in resource.data) || request.time < resource.data.inviteExpiresAt)
             && request.resource.data.members == resource.data.members.concat([request.auth.uid])
+            && request.resource.data.members.size() <= memberLimit(resource.data)
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['members', 'memberNames', 'joinCode', 'updatedAt'])
             && onlyOwnMemberEntry(request.auth.uid))
           // Uscita: un membro si rimuove da solo (anche dai titolari, se lo era).
@@ -302,6 +323,18 @@ service cloud.firestore {
         && isManagerAfter(request.resource.data.agendaId)
         && getAfter(agendaPath(request.resource.data.agendaId)).data.inviteCode == code;
       allow delete: if signedIn() && isManagerOf(agendaOf(resource.data.agendaId));
+    }
+
+    // Piano e abbonamento: li scrive solo il server (webhook Stripe), l'utente legge il proprio.
+    match /entitlements/{uid} {
+      allow get: if isOwner(uid);
+      allow list, write: if false;
+    }
+
+    // Impostazioni globali dell'app (es. config/billing.enforce), modificabili solo dalla console.
+    match /config/{docId} {
+      allow get: if signedIn();
+      allow list, write: if false;
     }
 
     match /{document=**} {

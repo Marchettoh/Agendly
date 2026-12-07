@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Bell, ChevronRight, Globe, LogOut, Moon, ShieldCheck, Smartphone, User, Users } from 'lucide-react';
+import { Bell, ChevronRight, CreditCard, Globe, LogOut, Moon, ShieldCheck, Smartphone, User, Users } from 'lucide-react';
+import { planName } from '../lib/plans';
 import { AccountSection } from '../components/AccountSection';
 import { PageHeader } from '../components/PageHeader';
 import { Button } from '../components/ui/Button';
@@ -32,7 +33,7 @@ function SectionTitle({ icon, children }: { icon: ReactNode; children: ReactNode
 
 export default function SettingsPage() {
   const { user, logout } = useAuth();
-  const { profile, timezone, agendas, defaultAgendaId, agendaName } = useData();
+  const { profile, timezone, agendas, defaultAgendaId, agendaName, entitlements, limitsActive } = useData();
   const { theme, setTheme } = useTheme();
   const toast = useToast();
   const push = usePushState();
@@ -83,6 +84,17 @@ export default function SettingsPage() {
         </div>
         <Input label="Email" value={user?.email ?? ''} readOnly disabled />
       </Card>
+
+      <SectionTitle icon={<CreditCard className="h-4 w-4" />}>Piano</SectionTitle>
+      <Link to="/piano">
+        <Card className="flex items-center gap-3 p-5 transition hover:border-brand/30">
+          <div className="flex-1">
+            <p className="font-medium text-ink dark:text-slate-100">Piano {planName(['active', 'trialing', 'past_due'].includes(entitlements.status) ? entitlements.plan : 'gratis')}</p>
+            <p className="text-sm text-slate-500">{limitsActive ? 'Piano e fatturazione' : 'Gratis per tutti durante la beta'}</p>
+          </div>
+          <ChevronRight className="h-5 w-5 text-slate-400" />
+        </Card>
+      </Link>
 
       <SectionTitle icon={<Users className="h-4 w-4" />}>Casa e Lavoro</SectionTitle>
       <Link to="/agende">

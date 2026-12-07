@@ -14,6 +14,7 @@ import { useData } from '../contexts/DataContext';
 import { useToast } from '../contexts/ToastContext';
 import { createAgenda, deleteAgenda, inviteExpired, inviteLink, regenerateInvite, removeMember, setTitolare } from '../lib/agendas';
 import { formatDateKey } from '../lib/time';
+import { spaceLimit } from '../lib/plans';
 import { canManage, isTitolare, isWorkSpace, roleOf, spaceKind, ROLE_LABELS, SPACE_STYLES } from '../lib/spaces';
 import { updateProfile } from '../lib/profile';
 import { errorMessage } from '../lib/errors';
@@ -34,7 +35,7 @@ const KIND_INFO: Record<SpaceKind, { title: string; text: string; placeholder: s
 
 export default function AgendasPage() {
   const { user } = useAuth();
-  const { agendas, profile, defaultAgendaId } = useData();
+  const { agendas, profile, defaultAgendaId, effectivePlan } = useData();
   const toast = useToast();
   const [name, setName] = useState('');
   const [kind, setKind] = useState<SpaceKind>('casa');
@@ -61,6 +62,12 @@ export default function AgendasPage() {
   const create = async () => {
     if (!user) return;
     if (name.trim().length < 2) return toast.error(kind === 'lavoro' ? 'Scrivi il nome dell’azienda.' : 'Dai un nome all’agenda (es. Famiglia).');
+    const mine = agendas.filter((a) => a.ownerId === user.uid && (isWorkSpace(a) ? 'lavoro' : 'casa') === kind).length;
+    if (mine >= spaceLimit(effectivePlan, kind)) {
+      return toast.error(
+        kind === 'lavoro' ? 'Con il piano Gratis puoi creare un solo spazio Lavoro. Passa al piano Lavoro da Impostazioni › Piano.' : 'Con il piano Gratis puoi creare un solo spazio Casa. Passa al piano Famiglia da Impostazioni › Piano.',
+      );
+    }
     setCreating(true);
     try {
       const id = await createAgenda(user.uid, myName, name, kind);

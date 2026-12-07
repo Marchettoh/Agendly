@@ -20,7 +20,7 @@ import { errorMessage } from '../lib/errors';
 export default function JoinAgendaPage() {
   const { code = '' } = useParams();
   const { user } = useAuth();
-  const { agendas, profile } = useData();
+  const { agendas, profile, limitsActive } = useData();
   const toast = useToast();
   const navigate = useNavigate();
   const [invite, setInvite] = useState<InviteInfo | null | undefined>(undefined);
@@ -54,7 +54,12 @@ export default function JoinAgendaPage() {
       toast.success(`Ora fai parte di “${invite.name}”`);
       navigate('/agende', { replace: true });
     } catch (e) {
-      toast.error(errorMessage(e, 'Impossibile entrare nell’agenda. Chiedi un nuovo invito.'));
+      const full = limitsActive && (e as { code?: string })?.code === 'permission-denied';
+      toast.error(
+        full
+          ? `“${invite.name}” ha raggiunto il numero massimo di persone del suo piano. Chiedi a ${invite.ownerName} di passare a un piano a pagamento.`
+          : errorMessage(e, 'Impossibile entrare nell’agenda. Chiedi un nuovo invito.'),
+      );
       setJoining(false);
     }
   };

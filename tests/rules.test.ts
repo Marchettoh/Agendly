@@ -151,6 +151,46 @@ describe('Firestore rules', () => {
     await assertFails(updateDoc(doc(bob, 'agendas/fam'), { members: arrayUnion('bob'), 'memberNames.bob': 'Bob', joinCode: old }));
   });
 
+  describe('limiti dei piani (solo con config/billing.enforce)', () => {
+    const fam = (members: string[]) => ({ name: 'Famiglia', ownerId: 'alice', members, memberNames: Object.fromEntries(members.map((m) => [m, m])), inviteCode: 'f'.repeat(32) });
+    const join = (uid: string) => updateDoc(doc(env.authenticatedContext(uid).firestore(), 'agendas/fam'), { members: arrayUnion(uid), [`memberNames.${uid}`]: uid, joinCode: 'f'.repeat(32) });
+
+    it('in beta (limiti spenti) la Casa accetta più di 4 persone', async () => {
+      await env.withSecurityRulesDisabled((ctx) => setDoc(doc(ctx.firestore(), 'agendas/fam'), fam(['alice', 'b', 'c', 'd'])));
+      await assertSucceeds(join('e'));
+    });
+
+    it('con i limiti attivi: Gratis fino a 4 in Casa, Famiglia oltre', async () => {
+      await env.withSecurityRulesDisabled(async (ctx) => {
+        await setDoc(doc(ctx.firestore(), 'config/billing'), { enforce: true });
+        await setDoc(doc(ctx.firestore(), 'agendas/fam'), fam(['alice', 'b', 'c', 'd']));
+      });
+      await assertFails(join('e'));
+      await env.withSecurityRulesDisabled((ctx) => setDoc(doc(ctx.firestore(), 'entitlements/alice'), { plan: 'famiglia' }));
+      await assertSucceeds(join('e'));
+    });
+
+    it('con i limiti attivi: Lavoro Gratis fino a 3 persone', async () => {
+      await env.withSecurityRulesDisabled(async (ctx) => {
+        await setDoc(doc(ctx.firestore(), 'config/billing'), { enforce: true });
+        await setDoc(doc(ctx.firestore(), 'agendas/fam'), { ...fam(['alice', 'b', 'c']), kind: 'lavoro', admins: ['alice'] });
+      });
+      await assertFails(join('d'));
+      await env.withSecurityRulesDisabled((ctx) => setDoc(doc(ctx.firestore(), 'entitlements/alice'), { plan: 'lavoro' }));
+      await assertSucceeds(join('d'));
+    });
+
+    it('il piano lo scrive solo il server; ognuno legge solo il proprio', async () => {
+      await env.withSecurityRulesDisabled((ctx) => setDoc(doc(ctx.firestore(), 'entitlements/alice'), { plan: 'gratis' }));
+      const alice = env.authenticatedContext('alice').firestore();
+      await assertSucceeds(getDoc(doc(alice, 'entitlements/alice')));
+      await assertFails(setDoc(doc(alice, 'entitlements/alice'), { plan: 'lavoro' }));
+      await assertFails(getDoc(doc(env.authenticatedContext('bob').firestore(), 'entitlements/alice')));
+      await assertSucceeds(getDoc(doc(alice, 'config/billing')));
+      await assertFails(setDoc(doc(alice, 'config/billing'), { enforce: false }));
+    });
+  });
+
   describe('spazi Casa e Lavoro: privacy tra titolari, dipendenti e familiari', () => {
     // tito: titolare di Rossi Srl. dino e dora: dipendenti. fede: familiare di dino.
     const work = { name: 'Rossi Srl', kind: 'lavoro', ownerId: 'tito', members: ['tito', 'dino', 'dora'], admins: ['tito'], memberNames: { tito: 'Tito', dino: 'Dino', dora: 'Dora' }, inviteCode: 'w'.repeat(32) };
