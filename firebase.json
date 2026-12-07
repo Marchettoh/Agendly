@@ -9,6 +9,13 @@
     "cleanUrls": true,
     "rewrites": [
       {
+        "source": "/api/errori",
+        "function": {
+          "functionId": "clientErrors",
+          "region": "europe-west8"
+        }
+      },
+      {
         "source": "/feed/**",
         "function": {
           "functionId": "calendarFeed",

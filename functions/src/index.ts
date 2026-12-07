@@ -10,6 +10,7 @@ import { processDueReminders } from './reminders';
 import { notifyNewItem, type NewItemData } from './newItems';
 import { deleteUserData } from './account';
 import { calendarForToken, rotateFeedToken } from './feed';
+import { parseClientError } from './clientErrors';
 import { deleteComments, notifyItemChanged, notifyItemDeleted, notifyNewComment, type CommentData, type SharedItem } from './changes';
 
 initializeApp();
@@ -119,4 +120,18 @@ export const rotateCalendarFeed = onCall({ region: 'europe-west8', memory: '256M
   if (!uid) throw new HttpsError('unauthenticated', 'Accedi per collegare il calendario.');
   const token = await rotateFeedToken(getFirestore(), uid, request.data?.enable !== false);
   return { token };
+});
+
+/**
+ * Segnalazioni di errore dall'app (/api/errori, rewrite di Hosting). Finiscono nei log come errori
+ * con lo stack: Google Cloud Error Reporting li raggruppa e può mandare un'email al primo caso.
+ */
+export const clientErrors = onRequest({ region: 'europe-west8', memory: '128MiB', timeoutSeconds: 10, maxInstances: 3, invoker: 'public' }, (req, res) => {
+  if (req.method !== 'POST') {
+    res.status(405).end();
+    return;
+  }
+  const report = parseClientError(req.body, req.get('origin'));
+  if (report) logger.error(report.stack || report.message, { client: report });
+  res.status(204).end();
 });
