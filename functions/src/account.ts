@@ -59,6 +59,9 @@ export async function deleteUserData(db: Firestore, uid: string): Promise<{ agen
   }
 
   await db.recursiveDelete(db.collection('familyShares').doc(uid));
+  // Indirizzi del feed iCal: smettono subito di funzionare.
+  const feeds = await db.collection('feedTokens').where('uid', '==', uid).get();
+  await Promise.all(feeds.docs.map((d) => d.ref.delete()));
   await db.recursiveDelete(db.collection('users').doc(uid));
   return { agendasLeft, agendasDeleted };
 }

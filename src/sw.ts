@@ -18,7 +18,7 @@ precacheAndRoute(self.__WB_MANIFEST);
 // La web app vive in /app.html; "/" e le pagine legali (privacy, cookie, termini, dpa) sono il sito vetrina e restano pagine a sé.
 registerRoute(
   new NavigationRoute(createHandlerBoundToURL('/app.html'), {
-    denylist: [/^\/__\//, /^\/api\//, /^\/$/, /^\/index\.html$/, /^\/(privacy|cookie|termini|dpa)(\.html)?$/],
+    denylist: [/^\/__\//, /^\/api\//, /^\/feed\//, /^\/$/, /^\/index\.html$/, /^\/(privacy|cookie|termini|dpa)(\.html)?$/],
   }),
 );
 registerRoute(

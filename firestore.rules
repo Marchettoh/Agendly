@@ -41,7 +41,7 @@ service cloud.firestore {
           'type', 'title', 'description', 'date', 'time', 'timezone', 'startAt', 'category', 'priority',
           'status', 'reminderMinutes', 'remindAt', 'recurrence', 'anchorDate', 'endDate', 'endTime', 'endAt',
           'repeatEvery', 'repeatDays', 'repeatUntil', 'skipDates', 'extraReminders', 'remindOffset',
-          'createdBy', 'createdByName', 'assignees', 'visibility', 'lastEdit', 'completedAt', 'createdAt', 'updatedAt'
+          'createdBy', 'createdByName', 'assignees', 'visibility', 'lastEdit', 'sourceUid', 'completedAt', 'createdAt', 'updatedAt'
         ])
         && d.keys().hasAll(['type', 'title', 'date', 'timezone', 'startAt', 'category', 'priority', 'status', 'recurrence'])
         && d.type in ['evento', 'attivita', 'promemoria']
@@ -72,7 +72,8 @@ service cloud.firestore {
             || (d.reminderMinutes is int && d.reminderMinutes > 0 && d.reminderMinutes <= 525600))
         && (!('remindAt' in d) || isNullOrTimestamp(d.remindAt))
         && (!('completedAt' in d) || isNullOrTimestamp(d.completedAt))
-        && (!('lastEdit' in d) || validLastEdit(d.lastEdit));
+        && (!('lastEdit' in d) || validLastEdit(d.lastEdit))
+        && (!('sourceUid' in d) || (d.sourceUid is string && d.sourceUid.size() <= 300));
     }
 
     // Ultima modifica (agende condivise): serve agli avvisi "modificato / annullato / eliminato".
@@ -133,6 +134,12 @@ service cloud.firestore {
         && after.get('createdAt', null) == before.get('createdAt', null)
         && after.list == before.list
         && (after.get('doneBy', null) == before.get('doneBy', null) || after.get('doneBy', null) in [null, request.auth.uid]);
+    }
+
+    // Indirizzi segreti del feed iCal: li crea e revoca solo il server; ognuno vede i propri.
+    match /feedTokens/{token} {
+      allow read: if signedIn() && resource.data.uid == request.auth.uid;
+      allow write: if false;
     }
 
     match /users/{uid} {

@@ -18,6 +18,8 @@ export interface NewItemData {
   createdByName?: string;
   assignees?: string[];
   visibility?: 'assegnati' | 'team';
+  /** Presente sugli impegni importati da un file .ics: nessun avviso, sarebbero decine in un colpo */
+  sourceUid?: string;
 }
 
 export interface AgendaData {
@@ -98,6 +100,7 @@ export interface DeliveryReport {
  * Il documento fa anche da lucchetto: se il trigger viene ripetuto l'avviso non parte due volte.
  */
 export async function notifyNewItem(db: Firestore, messaging: Messaging, agendaId: string, itemId: string, item: NewItemData): Promise<DeliveryReport | null> {
+  if (item.sourceUid) return null;
   const agendaSnap = await db.collection('agendas').doc(agendaId).get();
   if (!agendaSnap.exists) return null;
   const agenda = agendaSnap.data() as AgendaData;
