@@ -2,13 +2,14 @@ import { initializeApp } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
 import { getMessaging } from 'firebase-admin/messaging';
 import { getAuth } from 'firebase-admin/auth';
-import { HttpsError, onCall } from 'firebase-functions/v2/https';
+import { HttpsError, onCall, onRequest } from 'firebase-functions/v2/https';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { onDocumentCreated, onDocumentDeleted, onDocumentUpdated } from 'firebase-functions/v2/firestore';
 import { logger } from 'firebase-functions';
 import { processDueReminders } from './reminders';
 import { notifyNewItem, type NewItemData } from './newItems';
 import { deleteUserData } from './account';
+import { calendarForToken, rotateFeedToken } from './feed';
 import { deleteComments, notifyItemChanged, notifyItemDeleted, notifyNewComment, type CommentData, type SharedItem } from './changes';
 
 initializeApp();
@@ -86,4 +87,36 @@ export const deleteAccount = onCall({ region: 'europe-west8', memory: '256MiB', 
   await getAuth().deleteUser(uid);
   logger.info('Account eliminato', { uid, ...result });
   return { ok: true };
+});
+
+/**
+ * Feed iCal: https://<sito>/feed/<token>.ics (rewrite di Hosting). Nessun login: il token segreto è la chiave.
+ */
+export const calendarFeed = onRequest({ region: 'europe-west8', memory: '256MiB', timeoutSeconds: 60, maxInstances: 10, invoker: 'public' }, async (req, res) => {
+  if (req.method !== 'GET' && req.method !== 'HEAD') {
+    res.status(405).send('Metodo non consentito');
+    return;
+  }
+  const raw = String(req.query.t ?? req.path.split('/').pop() ?? '');
+  const token = raw.replace(/\.ics$/, '');
+  const ics = await calendarForToken(getFirestore(), token);
+  if (!ics) {
+    res.status(404).set('Cache-Control', 'no-store').send('Calendario non trovato: genera un nuovo link dalle impostazioni di Agendly.');
+    return;
+  }
+  res
+    .status(200)
+    .set('Content-Type', 'text/calendar; charset=utf-8')
+    .set('Content-Disposition', 'inline; filename="agendly.ics"')
+    .set('Cache-Control', 'private, max-age=900')
+    .set('X-Robots-Tag', 'noindex')
+    .send(ics);
+});
+
+/** Crea (o rinnova, revocando il precedente) l'indirizzo del feed iCal; enable=false lo disattiva. */
+export const rotateCalendarFeed = onCall({ region: 'europe-west8', memory: '256MiB' }, async (request) => {
+  const uid = request.auth?.uid;
+  if (!uid) throw new HttpsError('unauthenticated', 'Accedi per collegare il calendario.');
+  const token = await rotateFeedToken(getFirestore(), uid, request.data?.enable !== false);
+  return { token };
 });

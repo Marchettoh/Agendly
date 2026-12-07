@@ -78,6 +78,16 @@ describe('Firestore rules', () => {
     await assertSucceeds(setDoc(doc(db, 'users/alice/items/g'), item({ endDate: '2026-03-30', endTime: '18:00', endAt: Timestamp.now() })));
   });
 
+  it('link del feed iCal: ognuno legge solo i propri, nessuno li scrive dall’app', async () => {
+    await env.withSecurityRulesDisabled((ctx) => setDoc(doc(ctx.firestore(), 'feedTokens/tok123'), { uid: 'alice' }));
+    const alice = env.authenticatedContext('alice').firestore();
+    const bob = env.authenticatedContext('bob').firestore();
+    await assertSucceeds(getDocs(query(collection(alice, 'feedTokens'), where('uid', '==', 'alice'))));
+    await assertFails(getDoc(doc(bob, 'feedTokens/tok123')));
+    await assertFails(getDocs(collection(bob, 'feedTokens')));
+    await assertFails(setDoc(doc(alice, 'feedTokens/mio'), { uid: 'alice' }));
+  });
+
   it('profilo e token FCM: solo il proprietario', async () => {
     const alice = env.authenticatedContext('alice').firestore();
     const bob = env.authenticatedContext('bob').firestore();

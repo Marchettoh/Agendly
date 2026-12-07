@@ -258,19 +258,24 @@ export async function createItem(
   rawInput: ItemInput,
   timezone: string,
   agenda?: { id: string; authorName: string; work?: WorkFields },
+  /** Solo per l'importazione: inizio della serie, date saltate e UID del calendario di origine */
+  opts: { anchorDate?: string; skipDates?: string[]; sourceUid?: string } = {},
 ): Promise<string> {
   const ref = doc(itemsCol(uid, agenda?.id ?? null));
-  const anchorDate = rawInput.date;
-  const input = advanceIfRecurringCompleted(snapToSeries(normalizeEnd(rawInput), anchorDate, []), anchorDate, timezone, []);
+  const anchorDate = opts.anchorDate ?? rawInput.date;
+  const skipDates = rawInput.recurrence !== 'none' ? (opts.skipDates ?? []) : [];
+  const input = advanceIfRecurringCompleted(snapToSeries(normalizeEnd(rawInput), anchorDate, skipDates), anchorDate, timezone, skipDates);
   const data = {
     ...input,
+    ...(skipDates.length ? { skipDates } : {}),
+    ...(opts.sourceUid ? { sourceUid: opts.sourceUid } : {}),
     ...(agenda ? { createdBy: uid, createdByName: agenda.authorName.slice(0, 80) } : {}),
     ...(agenda?.work ? { assignees: agenda.work.assignees, visibility: agenda.work.visibility } : {}),
     anchorDate,
     title: input.title.trim(),
     description: input.description.trim(),
     timezone,
-    ...derived(input, timezone, anchorDate),
+    ...derived(input, timezone, anchorDate, skipDates),
     completedAt: input.status === 'completato' ? serverTimestamp() : null,
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),

@@ -35,6 +35,9 @@ Le nuove funzioni richiedono un deploy delle functions (`firebase deploy --only 
 - `sendDueReminders` (europe-west1, già esistente): ora gestisce ricorrenze annuali/"ogni N" e più promemoria per impegno.
 - `notifyMembersOnItemChange`, `notifyMembersOnItemDelete`, `notifyMembersOnComment` (europe-west8): avvisi su modifiche,
   eliminazioni e commenti negli spazi condivisi. Pubblica le regole Firestore insieme (`--only functions,firestore:rules`).
+- `calendarFeed` (HTTP pubblico, europe-west8) e `rotateCalendarFeed`: feed iCal per Google/Apple/Outlook.
+  Servono anche il rewrite di Hosting `/feed/**` (già in firebase.json): pubblica `functions` **prima** di `hosting`.
+  Prova: Impostazioni › Calendari › Collega il calendario, poi apri il link copiato: deve scaricare un file .ics.
 
 ## 4. Sicurezza (console)
 

@@ -60,6 +60,8 @@ export interface ItemDoc {
   visibility?: WorkVisibility;
   /** Ultima modifica negli spazi condivisi (scritta dall'app, letta dalle Cloud Functions per gli avvisi) */
   lastEdit?: { by: string; name?: string; kind: 'modifica' | 'stato' | 'eliminato' | 'saltato'; fields?: string[]; date?: string; at: unknown };
+  /** UID dell'evento nel calendario da cui è stato importato (.ics) */
+  sourceUid?: string;
   completedAt: Timestamp | null;
   createdAt: Timestamp;
   updatedAt: Timestamp;
