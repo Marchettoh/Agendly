@@ -4,6 +4,8 @@ import { subscribeAgendaItems, subscribeItems, subscribeWorkItemsForMember } fro
 import { concernsMe, filterByScope, isTitolare, isWorkSpace, itemScope } from '../lib/spaces';
 import { subscribeAgendas } from '../lib/agendas';
 import { subscribeProfile } from '../lib/profile';
+import { FREE_ENTITLEMENTS, subscribeBillingEnforced, subscribeEntitlements, type Entitlements } from '../lib/billing';
+import type { Plan } from '../lib/plans';
 import { DEFAULT_TIMEZONE } from '../lib/time';
 import { errorMessage } from '../lib/errors';
 import type { Agenda, Item, Scope, UserProfile } from '../lib/types';
@@ -48,6 +50,12 @@ interface DataApi {
   timezone: string;
   error: string | null;
   getItem: (id: string) => Item | undefined;
+  /** Abbonamento dell'utente (entitlements/{uid}) */
+  entitlements: Entitlements;
+  /** true quando i limiti dei piani sono attivi (config/billing.enforce, dopo il lancio) */
+  limitsActive: boolean;
+  /** Piano su cui calcolare i limiti: durante la beta (limiti spenti) è tutto sbloccato */
+  effectivePlan: Plan;
 }
 
 const Ctx = createContext<DataApi | null>(null);
@@ -61,6 +69,8 @@ export function DataProvider({ children }: { children: ReactNode }) {
   const [itemsLoading, setItemsLoading] = useState(true);
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [entitlements, setEntitlements] = useState<Entitlements>(FREE_ENTITLEMENTS);
+  const [limitsActive, setLimitsActive] = useState(false);
   const [scope, setScopeState] = useState<Scope>(readScope);
   const setScope = useCallback((s: Scope) => {
     setScopeState(s);
@@ -95,6 +105,8 @@ export function DataProvider({ children }: { children: ReactNode }) {
       },
     );
     const unsubProfile = subscribeProfile(user.uid, setProfile, onErr);
+    const unsubEnt = subscribeEntitlements(user.uid, setEntitlements);
+    const unsubEnforced = subscribeBillingEnforced(setLimitsActive);
     const unsubAgendas = subscribeAgendas(
       user.uid,
       (list) => {
@@ -109,6 +121,8 @@ export function DataProvider({ children }: { children: ReactNode }) {
     return () => {
       unsubItems();
       unsubProfile();
+      unsubEnt();
+      unsubEnforced();
       unsubAgendas();
     };
   }, [user]);
@@ -189,8 +203,11 @@ export function DataProvider({ children }: { children: ReactNode }) {
       timezone: profile?.timezone || DEFAULT_TIMEZONE,
       error,
       getItem: (id) => byId.get(id),
+      entitlements,
+      limitsActive,
+      effectivePlan: limitsActive ? entitlements.plan : 'lavoro',
     };
-  }, [personal, shared, agendas, agendasReady, itemsLoading, profile, error, scope, setScope, uid]);
+  }, [personal, shared, agendas, agendasReady, itemsLoading, profile, error, scope, setScope, uid, entitlements, limitsActive]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

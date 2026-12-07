@@ -24,6 +24,7 @@ const NotFoundPage = lazy(() => import('./pages/NotFoundPage'));
 const AgendasPage = lazy(() => import('./pages/AgendasPage'));
 const JoinAgendaPage = lazy(() => import('./pages/JoinAgendaPage'));
 const TeamPage = lazy(() => import('./pages/TeamPage'));
+const PianoPage = lazy(() => import('./pages/PianoPage'));
 
 function RequireAuth({ children }: { children: ReactNode }) {
   const { user, loading } = useAuth();
@@ -86,6 +87,7 @@ export default function App() {
                   <Route path="impostazioni" element={<SettingsPage />} />
                   <Route path="agende" element={<AgendasPage />} />
                   <Route path="team" element={<TeamPage />} />
+                  <Route path="piano" element={<PianoPage />} />
                   <Route path="unisciti/:code" element={<JoinAgendaPage />} />
                   <Route path="*" element={<NotFoundPage />} />
                 </Route>
