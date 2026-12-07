@@ -15,6 +15,7 @@ import SetupRequiredPage from './pages/SetupRequiredPage';
 const OnboardingPage = lazy(() => import('./pages/OnboardingPage'));
 const AuthPage = lazy(() => import('./pages/AuthPage'));
 const AgendaPage = lazy(() => import('./pages/AgendaPage'));
+const SearchPage = lazy(() => import('./pages/SearchPage'));
 const ItemDetailPage = lazy(() => import('./pages/ItemDetailPage'));
 const ItemFormPage = lazy(() => import('./pages/ItemFormPage'));
 const RemindersPage = lazy(() => import('./pages/RemindersPage'));
@@ -79,6 +80,7 @@ export default function App() {
                   <Route index element={<Navigate to="/oggi" replace />} />
                   <Route path="oggi" element={<TodayPage />} />
                   <Route path="agenda" element={<AgendaPage />} />
+                  <Route path="cerca" element={<SearchPage />} />
                   <Route path="nuovo" element={<ItemFormPage />} />
                   <Route path="voce/:id" element={<ItemDetailPage />} />
                   <Route path="voce/:id/modifica" element={<ItemFormPage />} />

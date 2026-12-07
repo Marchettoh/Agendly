@@ -32,6 +32,9 @@ chi è già registrato vedrà il banner per accettare la nuova versione.
 Le nuove funzioni richiedono un deploy delle functions (`firebase deploy --only functions`):
 
 - `deleteAccount` (europe-west8): eliminazione account dall'app.
+- `sendDueReminders` (europe-west1, già esistente): ora gestisce ricorrenze annuali/"ogni N" e più promemoria per impegno.
+- `notifyMembersOnItemChange`, `notifyMembersOnItemDelete`, `notifyMembersOnComment` (europe-west8): avvisi su modifiche,
+  eliminazioni e commenti negli spazi condivisi. Pubblica le regole Firestore insieme (`--only functions,firestore:rules`).
 
 ## 4. Sicurezza (console)
 

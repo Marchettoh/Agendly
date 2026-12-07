@@ -58,6 +58,8 @@ export interface ItemDoc {
   assignees?: string[];
   /** Solo negli spazi Lavoro: 'assegnati' = solo assegnatari e titolari, 'team' = tutta l'azienda */
   visibility?: WorkVisibility;
+  /** Ultima modifica negli spazi condivisi (scritta dall'app, letta dalle Cloud Functions per gli avvisi) */
+  lastEdit?: { by: string; name?: string; kind: 'modifica' | 'stato' | 'eliminato' | 'saltato'; fields?: string[]; date?: string; at: unknown };
   completedAt: Timestamp | null;
   createdAt: Timestamp;
   updatedAt: Timestamp;

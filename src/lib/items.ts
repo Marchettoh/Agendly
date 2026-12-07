@@ -72,6 +72,35 @@ const ruleChanged = (a: ItemInput, b: Item) =>
   (a.repeatDays ?? []).join() !== (b.repeatDays ?? []).join() ||
   (a.repeatUntil ?? null) !== (b.repeatUntil ?? null);
 
+/** Nome di chi sta usando l'app, firmato sulle modifiche degli impegni condivisi. */
+let editorName = '';
+export function setEditorName(name: string) {
+  editorName = name.trim().slice(0, 80);
+}
+
+export type EditKind = 'modifica' | 'stato' | 'eliminato' | 'saltato';
+
+/**
+ * Firma dell'ultima modifica sugli impegni delle agende condivise: la Cloud Function la usa
+ * per avvisare gli altri membri (solo modifiche vere, non i cambi di stato).
+ */
+function lastEdit(uid: string, item: Pick<Item, 'agendaId'>, kind: EditKind, extra: { fields?: string[]; date?: string } = {}) {
+  if (!item.agendaId) return {};
+  return { lastEdit: { by: uid, name: editorName || 'Un membro', kind, ...extra, at: serverTimestamp() } };
+}
+
+/** Cosa cambia tra la voce salvata e i nuovi valori, con le parole usate negli avvisi. */
+export function changedFields(input: ItemInput, item: Item, work?: WorkFields): string[] {
+  const out: string[] = [];
+  if (input.title.trim() !== item.title) out.push('titolo');
+  if (input.description.trim() !== (item.description ?? '')) out.push('descrizione');
+  if (input.date !== item.date || (input.endDate ?? null) !== (item.endDate ?? null)) out.push('data');
+  if ((input.time ?? null) !== (item.time ?? null) || (input.endTime ?? null) !== (item.endTime ?? null)) out.push('orario');
+  if (ruleChanged(input, item)) out.push('ripetizione');
+  if (work && ([...work.assignees].sort().join() !== [...(item.assignees ?? [])].sort().join() || work.visibility !== item.visibility)) out.push('assegnatari');
+  return out;
+}
+
 /**
  * Le scritture Firestore vengono applicate subito alla cache locale, ma la Promise
  * si risolve solo alla conferma del server. Offline non attendiamo, così l'interfaccia
@@ -270,9 +299,11 @@ export async function updateItem(uid: string, item: Item, rawInput: ItemInput, w
   const input = advanceIfRecurringCompleted(snapToSeries(normalized, anchorDate, skipDates), anchorDate, item.timezone, skipDates);
   const wasCompleted = item.status === 'completato';
   const isCompleted = input.status === 'completato';
+  const fields = changedFields(normalized, item, work);
   await commit(
     updateDoc(itemRef(uid, item), {
       ...input,
+      ...lastEdit(uid, item, fields.length ? 'modifica' : 'stato', fields.length ? { fields } : {}),
       ...(work ? { assignees: work.assignees, visibility: work.visibility } : {}),
       anchorDate,
       title: input.title.trim(),
@@ -319,7 +350,7 @@ export async function completeItem(uid: string, item: Item): Promise<string | nu
  * Elimina una sola occorrenza di una serie: la data viene saltata. Se è l'occorrenza corrente
  * la serie avanza alla successiva; se non ce ne sono altre, la voce viene eliminata.
  */
-export async function skipOccurrence(uid: string, item: Item, date: string): Promise<'skipped' | 'deleted'> {
+export async function skipOccurrence(uid: string, item: Item, date: string, silent = false): Promise<'skipped' | 'deleted'> {
   const skipDates = [...new Set([...(item.skipDates ?? []), date])].sort().slice(-200);
   const anchorDate = item.anchorDate ?? item.date;
   const rule = ruleOf({ ...item, skipDates });
@@ -333,6 +364,7 @@ export async function skipOccurrence(uid: string, item: Item, date: string): Pro
     updateDoc(itemRef(uid, item), {
       ...input,
       skipDates,
+      ...lastEdit(uid, item, silent ? 'stato' : 'saltato', silent ? {} : { date }),
       ...derived(input, item.timezone, anchorDate, skipDates),
       updatedAt: serverTimestamp(),
     }),
@@ -352,8 +384,9 @@ export async function detachOccurrence(
   agenda?: { id: string; authorName: string; work?: WorkFields },
 ): Promise<string> {
   const single: ItemInput = { ...changes, recurrence: 'none', repeatEvery: 1, repeatDays: null, repeatUntil: null };
-  const newId = await createItem(uid, single, item.timezone, agenda ?? (item.agendaId ? { id: item.agendaId, authorName: item.createdByName ?? '', work: item.assignees ? { assignees: item.assignees, visibility: item.visibility ?? 'assegnati' } : undefined } : undefined));
-  await skipOccurrence(uid, item, date);
+  const newId = await createItem(uid, single, item.timezone, agenda ?? (item.agendaId ? { id: item.agendaId, authorName: editorName, work: item.assignees ? { assignees: item.assignees, visibility: item.visibility ?? 'assegnati' } : undefined } : undefined));
+  // Gli altri membri ricevono già l'avviso del nuovo impegno: la data saltata non ne genera un secondo.
+  await skipOccurrence(uid, item, date, true);
   return newId;
 }
 
@@ -373,5 +406,13 @@ export async function moveItem(uid: string, item: Item, date: string): Promise<v
 }
 
 export async function deleteItem(uid: string, item: Pick<Item, 'id' | 'agendaId'>): Promise<void> {
+  // Negli spazi condivisi prima si firma l'eliminazione, così l'avviso dice chi l'ha fatta.
+  if (item.agendaId) {
+    try {
+      await commit(updateDoc(itemRef(uid, item), { ...lastEdit(uid, item, 'eliminato'), updatedAt: serverTimestamp() }));
+    } catch (e) {
+      console.warn('Firma eliminazione non riuscita, elimino comunque', e);
+    }
+  }
   await commit(deleteDoc(itemRef(uid, item)));
 }

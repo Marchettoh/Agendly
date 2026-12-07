@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { CalendarPlus, ChevronLeft, ChevronRight, Plus } from 'lucide-react';
+import { CalendarPlus, ChevronLeft, ChevronRight, Plus, Search } from 'lucide-react';
 import clsx from 'clsx';
 import { PageHeader } from '../components/PageHeader';
 import { ItemCard } from '../components/ItemCard';
@@ -17,7 +17,8 @@ import { expandOccurrences } from '../lib/selectors';
 import { addDaysKey, addMonthsKey, capitalize, formatDateKey, startOfMonthKey, startOfWeekKey, todayKey } from '../lib/time';
 import type { Item, Occurrence } from '../lib/types';
 
-type View = 'settimana' | 'mese';
+type View = 'settimana' | 'mese' | 'lista';
+const LIST_DAYS = 30;
 const WEEKDAYS = ['L', 'M', 'M', 'G', 'V', 'S', 'D'];
 
 export default function AgendaPage() {
@@ -26,7 +27,8 @@ export default function AgendaPage() {
   const [moving, setMoving] = useState<Item | null>(null);
   const [params, setParams] = useSearchParams();
   const today = todayKey(timezone);
-  const view: View = params.get('vista') === 'mese' ? 'mese' : 'settimana';
+  const vista = params.get('vista');
+  const view: View = vista === 'mese' || vista === 'lista' ? vista : 'settimana';
   const selected = params.get('giorno') ?? today;
 
   const setState = (next: { vista?: View; giorno?: string }) => {
@@ -37,6 +39,7 @@ export default function AgendaPage() {
   };
 
   const range = useMemo(() => {
+    if (view === 'lista') return { start: selected, end: addDaysKey(selected, LIST_DAYS - 1) };
     if (view === 'settimana') {
       const start = startOfWeekKey(selected);
       return { start, end: addDaysKey(start, 6) };
@@ -59,12 +62,24 @@ export default function AgendaPage() {
   for (let d = range.start; d <= range.end; d = addDaysKey(d, 1)) days.push(d);
   const selectedList = byDay.get(selected) ?? [];
 
-  const shift = (dir: number) => setState({ giorno: view === 'settimana' ? addDaysKey(selected, 7 * dir) : addMonthsKey(startOfMonthKey(selected), dir) });
-  const title = view === 'settimana' ? `${formatDateKey(range.start, 'd MMM')} – ${formatDateKey(range.end, 'd MMM yyyy')}` : capitalize(formatDateKey(selected, 'MMMM yyyy'));
+  const shift = (dir: number) =>
+    setState({
+      giorno: view === 'settimana' ? addDaysKey(selected, 7 * dir) : view === 'lista' ? addDaysKey(selected, LIST_DAYS * dir) : addMonthsKey(startOfMonthKey(selected), dir),
+    });
+  const title = view === 'mese' ? capitalize(formatDateKey(selected, 'MMMM yyyy')) : `${formatDateKey(range.start, 'd MMM')} – ${formatDateKey(range.end, 'd MMM yyyy')}`;
+  const listDays = view === 'lista' ? days.filter((d) => (byDay.get(d) ?? []).length > 0) : [];
 
   return (
     <>
-      <PageHeader title="Agenda" subtitle={title} />
+      <PageHeader
+        title="Agenda"
+        subtitle={title}
+        actions={
+          <Link to="/cerca" aria-label="Cerca" className="rounded-full p-2 text-brand-dark hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-white/5">
+              <Search className="h-5 w-5" />
+            </Link>
+        }
+      />
       <div className="mb-4 space-y-3">
         <ScopeSwitch />
         <Segmented
@@ -74,6 +89,7 @@ export default function AgendaPage() {
           options={[
             { value: 'settimana', label: 'Settimana' },
             { value: 'mese', label: 'Mese' },
+            { value: 'lista', label: 'Elenco' },
           ]}
         />
         <div className="flex items-center justify-between">
@@ -88,7 +104,7 @@ export default function AgendaPage() {
           </button>
         </div>
 
-        {view === 'settimana' ? (
+        {view === 'lista' ? null : view === 'settimana' ? (
           <div className="grid grid-cols-7 gap-1">
             {days.map((d) => {
               const list = byDay.get(d) ?? [];
@@ -146,6 +162,30 @@ export default function AgendaPage() {
         )}
       </div>
 
+      {view === 'lista' ? (
+        itemsLoading ? (
+          <PageLoader />
+        ) : listDays.length === 0 ? (
+          <EmptyState icon={<CalendarPlus className="h-8 w-8" />} title="Niente in programma" text={`Nessun impegno nei prossimi ${LIST_DAYS} giorni.`} />
+        ) : (
+          <div className="space-y-5">
+            {listDays.map((d) => (
+              <section key={d}>
+                <h2 className={clsx('mb-2 text-sm font-semibold uppercase tracking-wide', d === today ? 'text-brand dark:text-blue-300' : 'text-slate-500 dark:text-slate-400')}>
+                  {d === today ? 'Oggi · ' : ''}
+                  {capitalize(formatDateKey(d))}
+                </h2>
+                <div className="space-y-2">
+                  {(byDay.get(d) ?? []).map((o) => (
+                    <ItemCard key={`${o.item.id}-${o.date}`} occurrence={o} timezone={timezone} busy={busyId === o.item.id} onToggle={() => toggle(o.item)} onMove={() => setMoving(o.item)} />
+                  ))}
+                </div>
+              </section>
+            ))}
+          </div>
+        )
+      ) : (
+      <>
       <h2 className="mb-2 text-sm font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">{capitalize(formatDateKey(selected))}</h2>
       {itemsLoading ? (
         <PageLoader />
@@ -168,6 +208,8 @@ export default function AgendaPage() {
             <ItemCard key={`${o.item.id}-${o.date}`} occurrence={o} timezone={timezone} busy={busyId === o.item.id} onToggle={() => toggle(o.item)} onMove={() => setMoving(o.item)} />
           ))}
         </div>
+      )}
+      </>
       )}
       <MoveSheet item={moving} timezone={timezone} onClose={() => setMoving(null)} onMove={move} />
     </>
