@@ -1,10 +1,11 @@
-import { addDays, addMonths, addWeeks, format, parseISO } from 'date-fns';
 import { it } from 'date-fns/locale';
 import { formatInTimeZone, fromZonedTime } from 'date-fns-tz';
 import type { Firestore, QueryDocumentSnapshot, Timestamp } from 'firebase-admin/firestore';
 import type { Messaging } from 'firebase-admin/messaging';
 
-type Recurrence = 'none' | 'daily' | 'weekly' | 'monthly';
+import { occurrences, type Frequency } from './shared/recurrence';
+
+type Recurrence = Frequency;
 
 interface ItemData {
   title: string;
@@ -18,6 +19,12 @@ interface ItemData {
   reminderMinutes: number | null;
   remindAt: Timestamp | null;
   recurrence: Recurrence;
+  repeatEvery?: number | null;
+  repeatDays?: number[] | null;
+  repeatUntil?: string | null;
+  skipDates?: string[];
+  extraReminders?: number[];
+  remindOffset?: number | null;
   anchorDate?: string;
   endDate?: string | null;
   endTime?: string | null;
@@ -44,35 +51,37 @@ const INVALID_TOKEN_CODES = new Set([
   'messaging/invalid-registration-token',
 ]);
 
-function nextOccurrenceDate(dateKey: string, recurrence: Recurrence, step: number): string {
-  const d = parseISO(dateKey);
-  if (recurrence === 'daily') return format(addDays(d, step), 'yyyy-MM-dd');
-  if (recurrence === 'weekly') return format(addWeeks(d, step), 'yyyy-MM-dd');
-  if (recurrence === 'monthly') return format(addMonths(d, step), 'yyyy-MM-dd');
-  return dateKey;
-}
-
 function reminderInstant(date: string, time: string | null, tz: string, minutes: number): Date {
   return new Date(fromZonedTime(`${date}T${time ?? DEFAULT_REMINDER_TIME}:00`, tz).getTime() - minutes * 60_000);
 }
 
-/** Prossima occorrenza (data + istante del promemoria) successiva a `after`. */
-export function nextReminder(item: ItemData, after: Date): { date: string; at: Date } | null {
-  if (item.reminderMinutes == null || item.status === 'completato') return null;
-  const anchor = item.anchorDate ?? item.date;
-  for (let step = 0; step < 5000; step++) {
-    const date = item.recurrence === 'none' ? item.date : nextOccurrenceDate(anchor, item.recurrence, step);
-    if (date < item.date) continue;
-    const at = reminderInstant(date, item.time, item.timezone, item.reminderMinutes);
-    if (at.getTime() > after.getTime()) return { date, at };
-    if (item.recurrence === 'none') return null;
+/** Anticipi dei promemoria (principale + aggiuntivi), dal più lontano. Allineato a src/lib/items.ts. */
+function offsetsOf(item: Pick<ItemData, 'reminderMinutes' | 'extraReminders'>): number[] {
+  const all = [item.reminderMinutes, ...(item.extraReminders ?? [])].filter((m): m is number => typeof m === 'number' && m > 0);
+  return [...new Set(all)].sort((a, b) => b - a);
+}
+
+/** Prossimo promemoria (data dell'occorrenza, istante e anticipo) successivo a `after`. */
+export function nextReminder(item: ItemData, after: Date): { date: string; at: Date; offset: number } | null {
+  const offsets = offsetsOf(item);
+  if (!offsets.length || item.status === 'completato') return null;
+  const rule = { recurrence: item.recurrence, repeatEvery: item.repeatEvery, repeatDays: item.repeatDays, repeatUntil: item.repeatUntil, skipDates: item.skipDates };
+  const dates = item.recurrence === 'none' ? [item.date] : occurrences(item.anchorDate ?? item.date, rule, item.date, '9999-12-31', 400);
+  let best: { date: string; at: Date; offset: number } | null = null;
+  for (const date of dates) {
+    const start = reminderInstant(date, item.time, item.timezone, 0).getTime();
+    if (best && start - offsets[0] * 60_000 > best.at.getTime()) break;
+    for (const offset of offsets) {
+      const at = start - offset * 60_000;
+      if (at > after.getTime() && (!best || at < best.at.getTime())) best = { date, at: new Date(at), offset };
+    }
   }
-  return null;
+  return best;
 }
 
 /** Occorrenza a cui si riferisce il promemoria scattato a `remindAt`. */
 function occurrenceFor(item: ItemData, remindAt: Date): { date: string; start: Date } {
-  const target = new Date(remindAt.getTime() + (item.reminderMinutes ?? 0) * 60_000);
+  const target = new Date(remindAt.getTime() + (item.remindOffset ?? item.reminderMinutes ?? 0) * 60_000);
   const date = formatInTimeZone(target, item.timezone, 'yyyy-MM-dd');
   return { date, start: fromZonedTime(`${date}T${item.time ?? '00:00'}:00`, item.timezone) };
 }
@@ -107,14 +116,16 @@ async function processOne(db: Firestore, messaging: Messaging, snap: QueryDocume
   const parent = snap.ref.parent.parent;
   if (!parent || !item.remindAt) return { sent: 0 };
   const remindAt = item.remindAt.toDate();
-  const nextRemindAt = item.recurrence === 'none' ? null : (nextReminder(item, now)?.at ?? null);
+  // Dopo questo promemoria: il successivo della stessa occorrenza (altro anticipo) o di quella dopo.
+  const next = nextReminder(item, now);
+  const nextRemindAt = next?.at ?? null;
 
   // Prenota l'occorrenza prima di inviare: un'esecuzione concorrente non la ritrova più scaduta.
   const claimed = await db.runTransaction(async (tx) => {
     const fresh = await tx.get(snap.ref);
     const current = fresh.get('remindAt') as Timestamp | null | undefined;
     if (!fresh.exists || !current || current.toMillis() !== remindAt.getTime()) return false;
-    tx.update(snap.ref, { remindAt: nextRemindAt });
+    tx.update(snap.ref, { remindAt: nextRemindAt, remindOffset: next?.offset ?? null });
     return true;
   });
   if (!claimed) return { sent: 0 };
@@ -166,7 +177,7 @@ async function processOne(db: Firestore, messaging: Messaging, snap: QueryDocume
     await db.runTransaction(async (tx) => {
       const fresh = await tx.get(snap.ref);
       const current = (fresh.get('remindAt') as Timestamp | null | undefined)?.toMillis() ?? null;
-      if (fresh.exists && current === (nextRemindAt?.getTime() ?? null)) tx.update(snap.ref, { remindAt: item.remindAt });
+      if (fresh.exists && current === (nextRemindAt?.getTime() ?? null)) tx.update(snap.ref, { remindAt: item.remindAt, remindOffset: item.remindOffset ?? null });
     });
     throw lastError;
   }

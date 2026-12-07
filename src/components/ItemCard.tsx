@@ -64,7 +64,7 @@ export function ItemCard({ occurrence, timezone, onToggle, onMove, showDate, bus
           <Check className="h-4 w-4" strokeWidth={3} />
         </button>
       )}
-      <Link to={`/voce/${item.id}`} className="min-w-0 flex-1 focus:outline-none">
+      <Link to={item.recurrence !== 'none' ? `/voce/${item.id}?data=${date}` : `/voce/${item.id}`} className="min-w-0 flex-1 focus:outline-none">
         <div className="flex items-start justify-between gap-2">
           <p className={clsx('font-semibold leading-snug text-ink dark:text-slate-100', done && 'line-through')}>{item.title}</p>
           {timeLabel && (
