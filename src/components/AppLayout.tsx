@@ -3,6 +3,7 @@ import { Bell, Briefcase, CalendarDays, Home, Plus, Settings } from 'lucide-reac
 import clsx from 'clsx';
 import { Logo } from './Logo';
 import { OfflineBanner } from './OfflineBanner';
+import { AccountBanners } from './AccountBanners';
 import { useReminderWatcher } from '../hooks/useReminderWatcher';
 import { useData } from '../contexts/DataContext';
 
@@ -60,6 +61,7 @@ export function AppLayout() {
 
       <main className="mx-auto w-full max-w-3xl flex-1 px-4 pb-[calc(6.5rem+env(safe-area-inset-bottom))] md:px-8 md:pb-10">
         <OfflineBanner />
+        <AccountBanners />
         <Outlet />
       </main>
 

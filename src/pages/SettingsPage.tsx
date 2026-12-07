@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Bell, ChevronRight, Globe, LogOut, Moon, Smartphone, User, Users } from 'lucide-react';
+import { Bell, ChevronRight, Globe, LogOut, Moon, ShieldCheck, Smartphone, User, Users } from 'lucide-react';
+import { AccountSection } from '../components/AccountSection';
 import { PageHeader } from '../components/PageHeader';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
@@ -146,6 +147,9 @@ export default function SettingsPage() {
           </Card>
         </>
       )}
+
+      <SectionTitle icon={<ShieldCheck className="h-4 w-4" />}>Account e privacy</SectionTitle>
+      <AccountSection />
 
       <Button
         variant="ghost"

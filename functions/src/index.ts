@@ -1,11 +1,14 @@
 import { initializeApp } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
 import { getMessaging } from 'firebase-admin/messaging';
+import { getAuth } from 'firebase-admin/auth';
+import { HttpsError, onCall } from 'firebase-functions/v2/https';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { onDocumentCreated } from 'firebase-functions/v2/firestore';
 import { logger } from 'firebase-functions';
 import { processDueReminders } from './reminders';
 import { notifyNewItem, type NewItemData } from './newItems';
+import { deleteUserData } from './account';
 
 initializeApp();
 
@@ -31,3 +34,20 @@ export const notifyMembersOnNewItem = onDocumentCreated(
     if (report) logger.info('Avviso nuovo impegno', { agendaId, itemId, ...report });
   },
 );
+
+/**
+ * Elimina l'account dell'utente che chiama e tutti i suoi dati (art. 17 GDPR).
+ * Richiede un accesso recente (meno di 10 minuti): l'app chiede di nuovo la password o Google.
+ */
+export const deleteAccount = onCall({ region: 'europe-west8', memory: '256MiB', timeoutSeconds: 300 }, async (request) => {
+  const uid = request.auth?.uid;
+  if (!uid) throw new HttpsError('unauthenticated', 'Accedi per eliminare l’account.');
+  const authTime = Number(request.auth?.token.auth_time ?? 0) * 1000;
+  if (Date.now() - authTime > 10 * 60_000) {
+    throw new HttpsError('failed-precondition', 'Per sicurezza conferma di nuovo la tua identità e riprova.');
+  }
+  const result = await deleteUserData(getFirestore(), uid);
+  await getAuth().deleteUser(uid);
+  logger.info('Account eliminato', { uid, ...result });
+  return { ok: true };
+});

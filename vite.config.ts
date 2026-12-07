@@ -8,13 +8,14 @@ import pkg from './package.json' with { type: 'json' };
  * In sviluppo le rotte dell'app (/oggi, /accedi, ...) devono servire app.html,
  * come fanno in produzione le rewrite di Firebase Hosting.
  */
-const SITE_PAGES = new Set(['/', '/index.html', '/privacy', '/privacy.html', '/cookie', '/cookie.html']);
+const LEGAL = ['privacy', 'cookie', 'termini', 'dpa'];
+const SITE_PAGES = new Set(['/', '/index.html', ...LEGAL.flatMap((p) => [`/${p}`, `/${p}.html`])]);
 function appShellFallback(): Plugin {
   const rewrite = (req: { url?: string; headers: { accept?: string } }) => {
     const path = (req.url ?? '/').split('?')[0];
     const isPage = req.headers.accept?.includes('text/html') && !path.includes('.', path.lastIndexOf('/'));
     if (SITE_PAGES.has(path)) {
-      if (path === '/privacy' || path === '/cookie') req.url = `${path}.html`;
+      if (LEGAL.includes(path.slice(1))) req.url = `${path}.html`;
       return;
     }
     if (isPage) req.url = '/app.html';

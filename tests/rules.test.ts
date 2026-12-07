@@ -53,6 +53,14 @@ describe('Firestore rules', () => {
     await assertFails(deleteDoc(doc(bob, 'users/alice/items/1')));
   });
 
+  it('il profilo registra l’accettazione dei Termini, con valori validi', async () => {
+    const db = env.authenticatedContext('alice').firestore();
+    const ref = doc(db, 'users/alice');
+    await assertSucceeds(setDoc(ref, { displayName: 'Alice', termsVersion: '2026-12-07', termsAcceptedAt: Timestamp.now() }));
+    await assertFails(setDoc(ref, { termsVersion: 42 }, { merge: true }));
+    await assertFails(setDoc(ref, { termsAcceptedAt: 'ieri' }, { merge: true }));
+  });
+
   it('gli utenti non autenticati non hanno accesso', async () => {
     const anon = env.unauthenticatedContext().firestore();
     await assertFails(getDoc(doc(anon, 'users/alice')));
