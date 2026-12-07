@@ -31,6 +31,9 @@ function appShellFallback(): Plugin {
   };
 }
 
+// Versione allegata alle segnalazioni di errore: data e ora della build (sovrascrivibile da ambiente).
+process.env.VITE_RELEASE ??= `${pkg.version}+${new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '')}`;
+
 export default defineConfig({
   appType: 'mpa',
   define: { __APP_VERSION__: JSON.stringify(pkg.version) },

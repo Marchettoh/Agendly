@@ -13,6 +13,8 @@ interface ImportMetaEnv {
   readonly VITE_APPCHECK_SITE_KEY?: string;
   readonly VITE_APPCHECK_DEBUG_TOKEN?: string;
   readonly VITE_BILLING_ENABLED?: string;
+  /** Versione pubblicata (impostata dalla build), allegata alle segnalazioni di errore */
+  readonly VITE_RELEASE?: string;
 }
 
 interface ImportMeta {

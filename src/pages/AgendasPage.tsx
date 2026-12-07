@@ -1,7 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Crown, Link2, LogOut, RefreshCw, Share2, ShieldCheck, ShieldOff, Trash2, UserMinus } from 'lucide-react';
 import clsx from 'clsx';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { PageHeader } from '../components/PageHeader';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
@@ -10,6 +10,7 @@ import { Input, Select } from '../components/ui/Field';
 import { Sheet } from '../components/ui/Sheet';
 import { SpaceIcon } from '../components/Spaces';
 import { useAuth } from '../contexts/AuthContext';
+import { InviteSheet, type Invite } from '../components/InviteSheet';
 import { useData } from '../contexts/DataContext';
 import { useToast } from '../contexts/ToastContext';
 import { createAgenda, deleteAgenda, inviteExpired, inviteLink, regenerateInvite, removeMember, setTitolare } from '../lib/agendas';
@@ -41,6 +42,8 @@ export default function AgendasPage() {
   const [kind, setKind] = useState<SpaceKind>('casa');
   const [creating, setCreating] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
+  const [invite, setInvite] = useState<Invite | null>(null);
+  const [params, setParams] = useSearchParams();
   const [confirm, setConfirm] = useState<{ agenda: Agenda; action: 'delete' | 'leave' } | null>(null);
   const myName = profile?.displayName || user?.displayName || user?.email || 'Utente';
   const uid = user?.uid;
@@ -92,17 +95,21 @@ export default function AgendasPage() {
       }
     }
     const url = inviteLink(code);
-    const text = isWorkSpace(agenda) ? `Entra nello spazio Lavoro “${agenda.name}” su Agendly` : `Unisciti all’agenda di casa “${agenda.name}” su Agendly`;
-    try {
-      if (navigator.share) await navigator.share({ title: 'Agendly', text, url });
-      else {
-        await navigator.clipboard.writeText(url);
-        toast.success('Link copiato negli appunti');
-      }
-    } catch {
-      /* condivisione annullata */
-    }
+    const work = isWorkSpace(agenda);
+    const text = work ? `Entra nello spazio Lavoro “${agenda.name}” su Agendly` : `Unisciti all’agenda di casa “${agenda.name}” su Agendly`;
+    setInvite({ name: agenda.name, url, text, who: work ? 'dipendenti' : 'familiari' });
   };
+
+  // Arrivo dal primo avvio (?invita=<id>): appena lo spazio è salvato si apre l'invito.
+  const toInvite = params.get('invita');
+  useEffect(() => {
+    if (!toInvite) return;
+    const a = agendas.find((x) => x.id === toInvite && !x.pending);
+    if (!a) return;
+    setParams({}, { replace: true });
+    void share(a);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [toInvite, agendas]);
 
   const confirmAction = async () => {
     if (!confirm || !user) return;
@@ -282,6 +289,7 @@ export default function AgendasPage() {
           </Button>
         </div>
       </Sheet>
+      <InviteSheet invite={invite} onClose={() => setInvite(null)} />
     </>
   );
 }

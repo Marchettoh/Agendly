@@ -96,3 +96,17 @@ Chiedi al commercialista quale regime e flusso usare per privati (Famiglia) e az
 
 Ogni pull request esegue lint, controllo dei tipi, build e test con l'emulatore (`.github/workflows/ci.yml`).
 Non pubblica nulla. Su un repository privato usa i minuti gratuiti di GitHub Actions (circa 4 minuti per esecuzione).
+
+## Monitoraggio errori
+
+- Gli errori dell'app arrivano a `/api/errori` (funzione `clientErrors`, europe-west8) e finiscono nei log di Google Cloud.
+  Pubblica `functions` prima di `hosting` (rewrite in firebase.json).
+- Console Google Cloud › **Error Reporting**: attiva le notifiche email per i nuovi errori.
+- Con un dominio personalizzato aggiungilo a `ALLOWED_ORIGINS` in `functions/src/clientErrors.ts`.
+- Informativa privacy: cita i log tecnici degli errori (pagina, browser, messaggio; nessun dato personale), conservati 30 giorni.
+
+## Email
+
+Verifica indirizzo e reset password le manda Firebase Authentication: in Console › Authentication › Modelli
+imposta lingua italiana e mittente (es. `noreply@<tuo-dominio>`, con il record DNS che la console indica).
+Ricevute e fatture le manda Stripe (Impostazioni › Email clienti) quando la fatturazione è attiva.
