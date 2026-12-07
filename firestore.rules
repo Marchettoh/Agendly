@@ -25,7 +25,9 @@ service cloud.firestore {
     }
 
     function validProfile(d) {
-      return d.keys().hasOnly(['displayName', 'email', 'timezone', 'notificationsEnabled', 'theme', 'defaultAgendaId', 'createdAt', 'updatedAt'])
+      return d.keys().hasOnly(['displayName', 'email', 'timezone', 'notificationsEnabled', 'theme', 'defaultAgendaId', 'termsVersion', 'termsAcceptedAt', 'createdAt', 'updatedAt'])
+        && (!('termsVersion' in d) || (d.termsVersion is string && d.termsVersion.size() <= 20))
+        && (!('termsAcceptedAt' in d) || d.termsAcceptedAt is timestamp)
         && (!('defaultAgendaId' in d) || d.defaultAgendaId == null || (d.defaultAgendaId is string && d.defaultAgendaId.size() <= 64))
         && (!('displayName' in d) || (d.displayName is string && d.displayName.size() <= 80))
         && (!('email' in d) || (d.email is string && d.email.size() <= 254))

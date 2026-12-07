@@ -12,6 +12,7 @@ import {
 } from 'firebase/auth';
 import { getFirebase, googleProvider } from '../lib/firebase';
 import { ensureProfile } from '../lib/profile';
+import { sendVerification } from '../lib/account';
 import { disablePush, isStandalone, setPushSession } from '../lib/messaging';
 import { ONBOARDING_KEY } from '../pages/OnboardingPage';
 
@@ -54,6 +55,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const cred = await createUserWithEmailAndPassword(getFirebase().auth, email.trim(), password);
       await updateAuthProfile(cred.user, { displayName: name.trim() });
       await ensureProfile(cred.user, name.trim());
+      await sendVerification(cred.user).catch(console.error);
     },
     loginWithGoogle: async () => {
       const { auth } = getFirebase();

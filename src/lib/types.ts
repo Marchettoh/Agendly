@@ -99,6 +99,9 @@ export interface UserProfile {
   theme: ThemePref;
   /** Agenda in cui finiscono i nuovi impegni (null = personale) */
   defaultAgendaId?: string | null;
+  /** Versione dei Termini/Privacy accettata e quando */
+  termsVersion?: string;
+  termsAcceptedAt?: Timestamp;
   createdAt?: Timestamp;
   updatedAt?: Timestamp;
 }

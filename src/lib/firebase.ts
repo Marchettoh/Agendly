@@ -42,6 +42,19 @@ if (isFirebaseConfigured) {
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
 
+/** Regione delle Cloud Functions richiamabili dall'app (la stessa del database). */
+export const FUNCTIONS_REGION = 'europe-west8';
+
+/** Cloud Functions caricate solo quando servono, per non appesantire l'avvio. */
+export async function getCallable<I = unknown, O = unknown>(name: string) {
+  const { getFunctions, httpsCallable, connectFunctionsEmulator } = await import('firebase/functions');
+  const functions = getFunctions(getFirebase().app, FUNCTIONS_REGION);
+  if (useEmulators && !(functions as unknown as { emulatorOrigin?: string }).emulatorOrigin) {
+    connectFunctionsEmulator(functions, '127.0.0.1', 5001);
+  }
+  return httpsCallable<I, O>(functions, name);
+}
+
 export function getFirebase() {
   if (!app || !auth || !db) throw new Error('Firebase non configurato');
   return { app, auth, db };

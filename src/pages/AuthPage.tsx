@@ -8,6 +8,10 @@ import { LogoMark } from '../components/Logo';
 import { useAuth } from '../contexts/AuthContext';
 import { useToast } from '../contexts/ToastContext';
 import { errorMessage } from '../lib/errors';
+import { PASSWORD_MIN, TERMS_VERSION } from '../lib/account';
+import { markTermsAccepted } from '../lib/profile';
+
+
 
 function GoogleIcon() {
   return (
@@ -30,6 +34,7 @@ export default function AuthPage() {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [accepted, setAccepted] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState<'form' | 'google' | 'reset' | null>(null);
 
@@ -40,7 +45,9 @@ export default function AuthPage() {
     e.preventDefault();
     setError(null);
     if (mode === 'register' && name.trim().length < 2) return setError('Inserisci il tuo nome.');
-    if (mode === 'register' && password.length < 6) return setError('La password deve contenere almeno 6 caratteri.');
+    if (mode === 'register' && password.length < PASSWORD_MIN) return setError(`La password deve contenere almeno ${PASSWORD_MIN} caratteri.`);
+    if (mode === 'register' && !accepted) return setError('Per creare l’account accetta i Termini di servizio e la Privacy policy.');
+    if (mode === 'register') markTermsAccepted(TERMS_VERSION);
     setLoading('form');
     try {
       if (mode === 'login') await login(email, password);
@@ -54,6 +61,7 @@ export default function AuthPage() {
 
   const google = async () => {
     setError(null);
+    markTermsAccepted(TERMS_VERSION);
     setLoading('google');
     try {
       await loginWithGoogle();
@@ -111,9 +119,30 @@ export default function AuthPage() {
               icon={<Lock className="h-5 w-5" />}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              placeholder={mode === 'register' ? 'Almeno 6 caratteri' : '••••••••'}
+              placeholder={mode === 'register' ? `Almeno ${PASSWORD_MIN} caratteri` : '••••••••'}
               required
             />
+            {mode === 'register' && (
+              <label className="flex items-start gap-3 text-sm text-slate-600 dark:text-slate-300">
+                <input
+                  type="checkbox"
+                  checked={accepted}
+                  onChange={(e) => setAccepted(e.target.checked)}
+                  className="mt-0.5 h-5 w-5 shrink-0 rounded border-slate-300 text-brand focus:ring-brand"
+                />
+                <span>
+                  Ho letto e accetto i{' '}
+                  <a href="/termini.html" target="_blank" rel="noopener" className="font-semibold text-brand hover:underline">
+                    Termini di servizio
+                  </a>{' '}
+                  e la{' '}
+                  <a href="/privacy.html" target="_blank" rel="noopener" className="font-semibold text-brand hover:underline">
+                    Privacy policy
+                  </a>
+                  . Ho almeno 14 anni.
+                </span>
+              </label>
+            )}
             {error && (
               <p role="alert" className="rounded-xl bg-red-50 px-3 py-2 text-sm text-urgent dark:bg-red-500/10 dark:text-red-300">
                 {error}
@@ -134,6 +163,17 @@ export default function AuthPage() {
           <Button variant="outline" size="lg" block onClick={google} loading={loading === 'google'} icon={<GoogleIcon />}>
             Continua con Google
           </Button>
+          <p className="text-center text-xs text-slate-500">
+            Continuando con Google accetti i{' '}
+            <a href="/termini.html" target="_blank" rel="noopener" className="underline">
+              Termini di servizio
+            </a>{' '}
+            e la{' '}
+            <a href="/privacy.html" target="_blank" rel="noopener" className="underline">
+              Privacy policy
+            </a>
+            .
+          </p>
           <p className="text-center text-xs text-slate-500">
             <Link to="/benvenuto" state={{ replay: true }} className="hover:underline">
               Rivedi la presentazione
