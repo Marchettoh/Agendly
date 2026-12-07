@@ -2,7 +2,7 @@
 <html lang="it">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>Agendly | La tua giornata, sotto controllo</title>
     <meta name="description" content="Agendly è l’agenda personale per organizzare impegni, attività, scadenze e promemoria, con notifiche urgenti. Veloce, semplice e funziona anche offline." />
     <meta name="keywords" content="agenda, promemoria, attività, calendario, notifiche, to-do, PWA" />
@@ -51,12 +51,7 @@
     <link rel="apple-touch-startup-image" href="/splash/apple-splash-1536x2048.png" media="(device-width: 768px) and (device-height: 1024px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)" />
     <link rel="apple-touch-startup-image" href="/splash/apple-splash-1488x2266.png" media="(device-width: 744px) and (device-height: 1133px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)" />
     <!-- ios-splash:end -->
-    <script>
-      try {
-        var t = localStorage.getItem('agendly.theme') || 'system';
-        if (t === 'dark' || (t === 'system' && matchMedia('(prefers-color-scheme: dark)').matches)) document.documentElement.classList.add('dark');
-      } catch (e) {}
-    </script>
+    <script src="/theme-init.js"></script>
   </head>
   <body>
     <div id="root"></div>

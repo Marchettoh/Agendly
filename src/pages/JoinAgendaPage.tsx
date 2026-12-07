@@ -13,7 +13,7 @@ import { Toggle } from '../components/ui/Toggle';
 import { useAuth } from '../contexts/AuthContext';
 import { useData } from '../contexts/DataContext';
 import { useToast } from '../contexts/ToastContext';
-import { getInvite, joinAgenda, type InviteInfo } from '../lib/agendas';
+import { getInvite, inviteExpired, joinAgenda, type InviteInfo } from '../lib/agendas';
 import { updateProfile } from '../lib/profile';
 import { errorMessage } from '../lib/errors';
 
@@ -34,11 +34,11 @@ export default function JoinAgendaPage() {
   }, [code]);
 
   if (invite === undefined) return <PageLoader />;
-  if (!invite)
+  if (!invite || inviteExpired(invite.expiresAt))
     return (
       <>
         <PageHeader title="Invito" back />
-        <EmptyState icon={<Users className="h-8 w-8" />} title="Invito non valido" text="Il link potrebbe essere scaduto. Chiedi un nuovo invito a chi gestisce l’agenda." action={<Link to="/oggi"><Button>Torna a Oggi</Button></Link>} />
+        <EmptyState icon={<Users className="h-8 w-8" />} title={invite ? 'Invito scaduto' : 'Invito non valido'} text={invite ? `Il link per entrare in “${invite.name}” è scaduto. Chiedi un nuovo invito a ${invite.ownerName}.` : 'Il link potrebbe essere scaduto. Chiedi un nuovo invito a chi gestisce l’agenda.'} action={<Link to="/oggi"><Button>Torna a Oggi</Button></Link>} />
       </>
     );
 

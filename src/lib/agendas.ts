@@ -9,6 +9,7 @@ import {
   onSnapshot,
   query,
   serverTimestamp,
+  Timestamp,
   updateDoc,
   where,
   writeBatch,
@@ -27,9 +28,26 @@ export interface InviteInfo {
   ownerName: string;
   /** Assente negli inviti creati prima degli spazi Lavoro: vale 'casa' */
   kind?: SpaceKind;
+  /** Scadenza del link (assente negli inviti creati prima della scadenza automatica) */
+  expiresAt?: Timestamp;
 }
 
-const inviteData = (agendaId: string, name: string, ownerName: string, kind: SpaceKind) => ({ agendaId, name, ownerName, kind });
+/** Validità di un link di invito: dopo va rigenerato da chi gestisce lo spazio. */
+export const INVITE_DAYS = 14;
+
+export const newInviteExpiry = () => Timestamp.fromMillis(Date.now() + INVITE_DAYS * 86_400_000);
+
+/** true se il link di invito è scaduto (gli inviti senza scadenza restano validi). */
+export const inviteExpired = (expiresAt: Timestamp | Date | null | undefined, now = Date.now()) =>
+  !!expiresAt && (expiresAt instanceof Date ? expiresAt.getTime() : expiresAt.toMillis()) <= now;
+
+const inviteData = (agendaId: string, name: string, ownerName: string, kind: SpaceKind, expiresAt?: Timestamp) => ({
+  agendaId,
+  name,
+  ownerName,
+  kind,
+  ...(expiresAt ? { expiresAt } : {}),
+});
 
 function newInviteCode(): string {
   return Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
@@ -55,6 +73,7 @@ export function subscribeAgendas(uid: string, onData: (agendas: Agenda[]) => voi
 export async function createAgenda(uid: string, ownerName: string, name: string, kind: SpaceKind = 'casa'): Promise<string> {
   const ref = doc(collection(db(), 'agendas'));
   const code = newInviteCode();
+  const expires = newInviteExpiry();
   const batch = writeBatch(db());
   batch.set(ref, {
     name: name.trim(),
@@ -64,10 +83,11 @@ export async function createAgenda(uid: string, ownerName: string, name: string,
     ...(kind === 'lavoro' ? { admins: [uid] } : {}),
     memberNames: { [uid]: ownerName },
     inviteCode: code,
+    inviteExpiresAt: expires,
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
   });
-  batch.set(inviteRef(code), inviteData(ref.id, name.trim(), ownerName, kind));
+  batch.set(inviteRef(code), inviteData(ref.id, name.trim(), ownerName, kind, expires));
   await batch.commit();
   return ref.id;
 }
@@ -89,15 +109,26 @@ export async function joinAgenda(uid: string, displayName: string, code: string,
 /**
  * Un membro esce dall'agenda, oppure chi la gestisce rimuove un membro.
  * Negli spazi Lavoro chi esce viene tolto anche dai titolari.
+ * Se chi gestisce rimuove qualcuno (`rotateAs` = nome di chi gestisce), il link di invito
+ * viene rigenerato: la persona rimossa non può rientrare con il vecchio link.
  */
-export async function removeMember(agenda: Agenda, memberUid: string): Promise<void> {
+export async function removeMember(agenda: Agenda, memberUid: string, rotateAs?: string): Promise<void> {
   const wasAdmin = (agenda.admins ?? []).includes(memberUid);
-  await updateDoc(agendaRef(agenda.id), {
+  const batch = writeBatch(db());
+  const code = rotateAs ? newInviteCode() : null;
+  const expires = newInviteExpiry();
+  batch.update(agendaRef(agenda.id), {
     members: arrayRemove(memberUid),
     ...(wasAdmin ? { admins: arrayRemove(memberUid) } : {}),
     [`memberNames.${memberUid}`]: deleteField(),
+    ...(code ? { inviteCode: code, inviteExpiresAt: expires } : {}),
     updatedAt: serverTimestamp(),
   });
+  if (code && rotateAs) {
+    batch.delete(inviteRef(agenda.inviteCode));
+    batch.set(inviteRef(code), inviteData(agenda.id, agenda.name, rotateAs, agenda.kind ?? 'casa', expires));
+  }
+  await batch.commit();
 }
 
 /** Solo il fondatore di uno spazio Lavoro promuove o declassa i titolari. */
@@ -112,18 +143,20 @@ export async function setTitolare(agenda: Agenda, memberUid: string, value: bool
 export async function renameAgenda(agenda: Agenda, ownerName: string, name: string): Promise<void> {
   const batch = writeBatch(db());
   batch.update(agendaRef(agenda.id), { name: name.trim(), updatedAt: serverTimestamp() });
-  batch.set(inviteRef(agenda.inviteCode), inviteData(agenda.id, name.trim(), ownerName, agenda.kind ?? 'casa'));
+  batch.set(inviteRef(agenda.inviteCode), inviteData(agenda.id, name.trim(), ownerName, agenda.kind ?? 'casa', agenda.inviteExpiresAt));
   await batch.commit();
 }
 
 /** Invalida il link precedente e ne crea uno nuovo. */
-export async function regenerateInvite(agenda: Agenda, ownerName: string): Promise<void> {
+export async function regenerateInvite(agenda: Agenda, ownerName: string): Promise<string> {
   const code = newInviteCode();
+  const expires = newInviteExpiry();
   const batch = writeBatch(db());
   batch.delete(inviteRef(agenda.inviteCode));
-  batch.update(agendaRef(agenda.id), { inviteCode: code, updatedAt: serverTimestamp() });
-  batch.set(inviteRef(code), inviteData(agenda.id, agenda.name, ownerName, agenda.kind ?? 'casa'));
+  batch.update(agendaRef(agenda.id), { inviteCode: code, inviteExpiresAt: expires, updatedAt: serverTimestamp() });
+  batch.set(inviteRef(code), inviteData(agenda.id, agenda.name, ownerName, agenda.kind ?? 'casa', expires));
   await batch.commit();
+  return code;
 }
 
 export async function deleteAgenda(agenda: Agenda): Promise<void> {

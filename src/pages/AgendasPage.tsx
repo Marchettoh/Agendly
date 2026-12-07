@@ -12,7 +12,8 @@ import { SpaceIcon } from '../components/Spaces';
 import { useAuth } from '../contexts/AuthContext';
 import { useData } from '../contexts/DataContext';
 import { useToast } from '../contexts/ToastContext';
-import { createAgenda, deleteAgenda, inviteLink, regenerateInvite, removeMember, setTitolare } from '../lib/agendas';
+import { createAgenda, deleteAgenda, inviteExpired, inviteLink, regenerateInvite, removeMember, setTitolare } from '../lib/agendas';
+import { formatDateKey } from '../lib/time';
 import { canManage, isTitolare, isWorkSpace, roleOf, spaceKind, ROLE_LABELS, SPACE_STYLES } from '../lib/spaces';
 import { updateProfile } from '../lib/profile';
 import { errorMessage } from '../lib/errors';
@@ -74,7 +75,16 @@ export default function AgendasPage() {
   };
 
   const share = async (agenda: Agenda) => {
-    const url = inviteLink(agenda.inviteCode);
+    let code = agenda.inviteCode;
+    if (inviteExpired(agenda.inviteExpiresAt)) {
+      if (!canManage(agenda, uid)) return toast.error('Il link di invito è scaduto: chiedi a chi gestisce lo spazio di crearne uno nuovo.');
+      try {
+        code = await regenerateInvite(agenda, myName);
+      } catch (e) {
+        return toast.error(errorMessage(e));
+      }
+    }
+    const url = inviteLink(code);
     const text = isWorkSpace(agenda) ? `Entra nello spazio Lavoro “${agenda.name}” su Agendly` : `Unisciti all’agenda di casa “${agenda.name}” su Agendly`;
     try {
       if (navigator.share) await navigator.share({ title: 'Agendly', text, url });
@@ -154,7 +164,7 @@ export default function AgendasPage() {
                     type="button"
                     aria-label={`Rimuovi ${memberName}`}
                     className="rounded-full p-1.5 text-slate-400 hover:bg-red-50 hover:text-urgent dark:hover:bg-red-500/10"
-                    onClick={() => run(a.id, () => removeMember(a, m), 'Membro rimosso')}
+                    onClick={() => run(a.id, () => removeMember(a, m, myName), 'Membro rimosso. Il link di invito è stato rinnovato')}
                   >
                     <UserMinus className="h-4 w-4" />
                   </button>
@@ -163,6 +173,15 @@ export default function AgendasPage() {
             );
           })}
         </ul>
+        {a.inviteExpiresAt && (
+          <p className="mb-2 text-xs text-slate-500">
+            {inviteExpired(a.inviteExpiresAt)
+              ? manager
+                ? 'Il link di invito è scaduto: premendo “Invita” ne crei uno nuovo.'
+                : 'Il link di invito è scaduto.'
+              : `Il link di invito vale fino al ${formatDateKey(a.inviteExpiresAt.toDate().toISOString().slice(0, 10), 'd MMMM')}.`}
+          </p>
+        )}
         <div className="grid gap-2 sm:grid-cols-2">
           <Button icon={<Share2 className="h-4 w-4" />} onClick={() => share(a)}>
             {k === 'lavoro' ? 'Invita dipendenti' : 'Invita familiari'}

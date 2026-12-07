@@ -119,6 +119,38 @@ describe('Firestore rules', () => {
     await assertFails(getDoc(doc(bob, 'agendas/fam/items/1')));
   });
 
+  it('inviti con scadenza: dopo la data il link non fa più entrare, e la scadenza non supera 31 giorni', async () => {
+    const code = 'e'.repeat(32);
+    const day = 86_400_000;
+    await env.withSecurityRulesDisabled((ctx) =>
+      setDoc(doc(ctx.firestore(), 'agendas/fam'), { name: 'Famiglia', ownerId: 'alice', members: ['alice'], memberNames: { alice: 'Alice' }, inviteCode: code, inviteExpiresAt: Timestamp.fromMillis(Date.now() - day) }),
+    );
+    const bob = env.authenticatedContext('bob').firestore();
+    await assertFails(updateDoc(doc(bob, 'agendas/fam'), { members: arrayUnion('bob'), 'memberNames.bob': 'Bob', joinCode: code }));
+
+    const alice = env.authenticatedContext('alice').firestore();
+    await assertFails(updateDoc(doc(alice, 'agendas/fam'), { inviteExpiresAt: Timestamp.fromMillis(Date.now() + 60 * day) }));
+    await assertSucceeds(updateDoc(doc(alice, 'agendas/fam'), { inviteExpiresAt: Timestamp.fromMillis(Date.now() + 14 * day) }));
+    await assertSucceeds(updateDoc(doc(bob, 'agendas/fam'), { members: arrayUnion('bob'), 'memberNames.bob': 'Bob', joinCode: code }));
+  });
+
+  it('chi gestisce rimuove un membro e rinnova il link nello stesso momento', async () => {
+    const old = 'o'.repeat(32);
+    const next = 'n'.repeat(32);
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), 'agendas/fam'), { name: 'Famiglia', ownerId: 'alice', members: ['alice', 'bob'], memberNames: { alice: 'Alice', bob: 'Bob' }, inviteCode: old });
+      await setDoc(doc(ctx.firestore(), `agendaInvites/${old}`), { agendaId: 'fam', name: 'Famiglia', ownerName: 'Alice' });
+    });
+    const alice = env.authenticatedContext('alice').firestore();
+    const batch = writeBatch(alice);
+    batch.update(doc(alice, 'agendas/fam'), { members: arrayRemove('bob'), 'memberNames.bob': deleteField(), inviteCode: next, inviteExpiresAt: Timestamp.fromMillis(Date.now() + 14 * 86_400_000) });
+    batch.delete(doc(alice, `agendaInvites/${old}`));
+    batch.set(doc(alice, `agendaInvites/${next}`), { agendaId: 'fam', name: 'Famiglia', ownerName: 'Alice', kind: 'casa', expiresAt: Timestamp.fromMillis(Date.now() + 14 * 86_400_000) });
+    await assertSucceeds(batch.commit());
+    const bob = env.authenticatedContext('bob').firestore();
+    await assertFails(updateDoc(doc(bob, 'agendas/fam'), { members: arrayUnion('bob'), 'memberNames.bob': 'Bob', joinCode: old }));
+  });
+
   describe('spazi Casa e Lavoro: privacy tra titolari, dipendenti e familiari', () => {
     // tito: titolare di Rossi Srl. dino e dora: dipendenti. fede: familiare di dino.
     const work = { name: 'Rossi Srl', kind: 'lavoro', ownerId: 'tito', members: ['tito', 'dino', 'dora'], admins: ['tito'], memberNames: { tito: 'Tito', dino: 'Dino', dora: 'Dora' }, inviteCode: 'w'.repeat(32) };
