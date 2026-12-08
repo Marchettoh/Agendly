@@ -22,6 +22,28 @@ export async function sendVerification(user: User): Promise<void> {
   await sendEmailVerification(user, { url: `${window.location.origin}/oggi` });
 }
 
+const RESEND_KEY = 'agendly:verifica-inviata';
+/** Firebase rifiuta gli invii ravvicinati allo stesso indirizzo (auth/too-many-requests). */
+const RESEND_GAP_S = 120;
+
+export function markVerificationSent(): void {
+  try {
+    localStorage.setItem(RESEND_KEY, String(Date.now()));
+  } catch {
+    /* storage non disponibile */
+  }
+}
+
+/** Secondi da attendere prima di poter chiedere un'altra email di conferma. */
+export function secondsUntilResend(): number {
+  try {
+    const last = Number(localStorage.getItem(RESEND_KEY) || 0);
+    return Math.max(0, Math.ceil((last + RESEND_GAP_S * 1000 - Date.now()) / 1000));
+  } catch {
+    return 0;
+  }
+}
+
 /** Conferma l'identità prima delle operazioni delicate (eliminazione account). */
 export async function reauthenticate(user: User, password?: string): Promise<void> {
   if (usesPassword(user)) {
