@@ -19,7 +19,14 @@ export const PASSWORD_MIN = 8;
 export const usesPassword = (user: User) => user.providerData.some((p) => p.providerId === 'password');
 
 export async function sendVerification(user: User): Promise<void> {
-  await sendEmailVerification(user, { url: `${window.location.origin}/oggi` });
+  try {
+    await sendEmailVerification(user, { url: `${window.location.origin}/oggi` });
+  } catch (e) {
+    // Dominio non tra quelli autorizzati in Firebase Auth: invio senza link di ritorno all'app.
+    const code = (e as { code?: string }).code;
+    if (code !== 'auth/unauthorized-continue-uri' && code !== 'auth/invalid-continue-uri') throw e;
+    await sendEmailVerification(user);
+  }
 }
 
 const RESEND_KEY = 'agendly:verifica-inviata';
