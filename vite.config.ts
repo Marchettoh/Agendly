@@ -49,7 +49,7 @@ export default defineConfig({
       includeAssets: ['favicon.svg', 'favicon.ico', 'apple-touch-icon.png', 'logo/*.svg'],
       injectManifest: {
         globPatterns: ['**/*.{js,css,html,svg,png,ico,woff2,webmanifest}'],
-        globIgnores: ['splash/**', 'icons/mstile-*'],
+        globIgnores: ['splash/**', 'icons/mstile-*', 'ocr/**'],
       },
       manifest: {
         id: '/',

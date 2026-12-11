@@ -4,6 +4,7 @@ import { Card } from './ui/Card';
 import { Button } from './ui/Button';
 import { Select } from './ui/Field';
 import { Sheet } from './ui/Sheet';
+import { ShiftImport } from './ShiftImport';
 import { useAuth } from '../contexts/AuthContext';
 import { useData } from '../contexts/DataContext';
 import { useToast } from '../contexts/ToastContext';
@@ -138,6 +139,7 @@ export function CalendarsSection() {
             Scegli file .ics
           </Button>
         </div>
+        <ShiftImport />
       </Card>
 
       <Sheet open={!!parsed} onClose={() => progress === null && setParsed(null)} title="Importa calendario">
