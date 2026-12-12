@@ -1,10 +1,10 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { FileCheck2, MailWarning } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useData } from '../contexts/DataContext';
 import { useToast } from '../contexts/ToastContext';
 import { Button } from './ui/Button';
-import { TERMS_VERSION, sendVerification, usesPassword } from '../lib/account';
+import { TERMS_VERSION, markVerificationSent, secondsUntilResend, sendVerification, usesPassword } from '../lib/account';
 import { acceptTerms } from '../lib/profile';
 import { errorMessage } from '../lib/errors';
 
@@ -20,6 +20,13 @@ export function AccountBanners() {
   const toast = useToast();
   const [busy, setBusy] = useState<'mail' | 'check' | 'terms' | null>(null);
   const [verified, setVerified] = useState(false);
+  const [wait, setWait] = useState(() => secondsUntilResend());
+
+  useEffect(() => {
+    if (wait <= 0) return;
+    const t = window.setTimeout(() => setWait(secondsUntilResend()), 1000);
+    return () => window.clearTimeout(t);
+  }, [wait]);
 
   if (!user) return null;
   const needsVerify = usesPassword(user) && !user.emailVerified && !verified;
@@ -86,14 +93,23 @@ export function AccountBanners() {
               size="sm"
               variant="outline"
               loading={busy === 'mail'}
+              disabled={wait > 0}
               onClick={() =>
                 run('mail', async () => {
-                  await sendVerification(user);
-                  toast.success('Email inviata di nuovo.');
+                  try {
+                    await sendVerification(user);
+                    toast.success('Email inviata. Se non la trovi, guarda anche nello spam.');
+                  } catch (e) {
+                    // Firebase limita gli invii ravvicinati allo stesso indirizzo.
+                    if ((e as { code?: string }).code !== 'auth/too-many-requests') throw e;
+                    toast.error('Ti abbiamo già mandato l’email da poco: controlla anche nello spam, oppure riprova tra qualche minuto.');
+                  }
+                  markVerificationSent();
+                  setWait(secondsUntilResend());
                 })
               }
             >
-              Invia di nuovo
+              {wait > 0 ? `Invia di nuovo (${wait}s)` : 'Invia di nuovo'}
             </Button>
           </div>
         </div>

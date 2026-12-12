@@ -126,7 +126,7 @@ export const rotateCalendarFeed = onCall({ region: 'europe-west8', memory: '256M
  * Segnalazioni di errore dall'app (/api/errori, rewrite di Hosting). Finiscono nei log come errori
  * con lo stack: Google Cloud Error Reporting li raggruppa e può mandare un'email al primo caso.
  */
-export const clientErrors = onRequest({ region: 'europe-west8', memory: '128MiB', timeoutSeconds: 10, maxInstances: 3, invoker: 'public' }, (req, res) => {
+export const clientErrors = onRequest({ region: 'europe-west8', memory: '256MiB', timeoutSeconds: 10, maxInstances: 3, invoker: 'public' }, (req, res) => {
   if (req.method !== 'POST') {
     res.status(405).end();
     return;
