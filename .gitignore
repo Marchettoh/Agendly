@@ -34,3 +34,6 @@ ui-debug.log*
 functions/lib/
 dev-dist/
 billing/lib/
+
+# File OCR copiati da node_modules (scripts/copy-ocr.mjs)
+public/ocr/
