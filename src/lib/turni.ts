@@ -18,6 +18,8 @@ export interface FoundShift {
   end: string;
   /** Luogo scritto nella cella (null = usa quello scelto nell'app) */
   place: string | null;
+  /** "DA RHIO": parte del turno nel luogo scelto, poi si va a finirlo lì → "Gastronomia + Rhio" */
+  joins?: boolean;
   /** Testo originale della cella */
   raw: string;
 }
@@ -100,6 +102,12 @@ export function resolveDay(info: HeaderInfo, ref: string, maxDays = 200): string
   return null;
 }
 
+/** Luogo del turno: quello della cella, unito al predefinito se la cella dice "DA <luogo>". */
+export function shiftPlace(s: Pick<FoundShift, 'place' | 'joins'>, fallback: string): string {
+  if (!s.place) return fallback;
+  return s.joins && s.place !== fallback ? `${fallback} + ${s.place}` : s.place;
+}
+
 const pad = (n: number) => String(n).padStart(2, '0');
 
 /** Nomi dei luoghi trovati in una parola: "GASTR", "GASTRe" → Gastronomia; "RHIO" → Rhio. */
@@ -120,11 +128,11 @@ function isName(word: string, name: string): boolean {
 }
 
 /** Turni del nome cercato dentro il testo di una cella. */
-export function shiftsInCell(text: string, nameRaw: string, places: string[]): { start: string; end: string; place: string | null }[] {
+export function shiftsInCell(text: string, nameRaw: string, places: string[]): { start: string; end: string; place: string | null; joins?: boolean }[] {
   const name = letters(nameRaw);
   if (!name) return [];
   const words = upper(text).split(' ').filter(Boolean);
-  const out: { start: string; end: string; place: string | null }[] = [];
+  const out: { start: string; end: string; place: string | null; joins?: boolean }[] = [];
   for (let i = 0; i < words.length; i++) {
     if (!isName(words[i], name)) continue;
     // Il segmento finisce al prossimo nome (anche il proprio) dopo aver visto un orario
@@ -150,18 +158,19 @@ export function shiftsInCell(text: string, nameRaw: string, places: string[]): {
       if (!m[2] && !m[4] && (h1 < 5 || h2 < 5)) continue;
       ranges.push({ start: `${pad(h1 % 24)}:${pad(m1)}`, end: `${pad(h2 % 24)}:${pad(m2)}`, from: m.index ?? 0, to: (m.index ?? 0) + m[0].length });
     }
-    const placeHits: { place: string; at: number }[] = [];
+    const placeHits: { place: string; at: number; joins: boolean }[] = [];
     let pos = 0;
-    for (const w of seg) {
+    for (const [k, w] of seg.entries()) {
       const p = matchPlace(w, places);
-      if (p) placeHits.push({ place: p, at: pos });
+      if (p) placeHits.push({ place: p, at: pos, joins: letters(seg[k - 1] ?? '') === 'DA' });
       pos += w.length + 1;
     }
     ranges.forEach((r, k) => {
       const nextFrom = ranges[k + 1]?.from ?? Infinity;
       const after = placeHits.find((h) => h.at >= r.to && h.at < nextFrom);
       const before = [...placeHits].reverse().find((h) => h.at < r.from && h.at >= (ranges[k - 1]?.to ?? -1));
-      out.push({ start: r.start, end: r.end, place: (after ?? before)?.place ?? null });
+      const hit = after ?? before;
+      out.push({ start: r.start, end: r.end, place: hit?.place ?? null, ...(hit?.joins ? { joins: true } : {}) });
     });
     i += seg.length;
   }
@@ -205,7 +214,7 @@ export function parseGrid(rows: Cell[][], name: string, places: string[], today:
       if (!raw) continue;
       for (const s of shiftsInCell(raw, name, places)) {
         const id = `turno:${letters(name)}:${date}:${s.start}-${s.end}`;
-        if (!shifts.some((x) => x.id === id)) shifts.push({ id, date, start: s.start, end: s.end, place: s.place, raw });
+        if (!shifts.some((x) => x.id === id)) shifts.push({ id, date, start: s.start, end: s.end, place: s.place, ...(s.joins ? { joins: true } : {}), raw });
       }
     }
   }

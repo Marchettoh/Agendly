@@ -8,7 +8,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { useData } from '../contexts/DataContext';
 import { useToast } from '../contexts/ToastContext';
 import { importEvents } from '../lib/calendars';
-import { gridFromOcr, parseGrid, shiftToInput, type Cell } from '../lib/turni';
+import { gridFromOcr, parseGrid, shiftPlace, shiftToInput, type Cell, type FoundShift } from '../lib/turni';
 import { isWorkSpace } from '../lib/spaces';
 import { capitalize, formatDateKey, todayKey } from '../lib/time';
 import { errorMessage } from '../lib/errors';
@@ -87,7 +87,7 @@ export function ShiftImport() {
 
   if (!user) return null;
 
-  const placeOf = (s: { id: string; place: string | null }) => overrides[s.id] ?? s.place ?? prefs.place;
+  const placeOf = (s: FoundShift) => overrides[s.id] ?? shiftPlace(s, prefs.place);
 
   const onFiles = async (list: FileList | null) => {
     const files = [...(list ?? [])].slice(0, 12);
@@ -204,7 +204,7 @@ export function ShiftImport() {
                   Aggiungi
                 </Button>
               </div>
-              <p className="text-xs text-slate-500">Se nella cella c’è scritto il luogo (es. “RHIO” o “GASTR”) vale quello.</p>
+              <p className="text-xs text-slate-500">Se nella cella c’è scritto il luogo (es. “RHIO” o “GASTR”) vale quello; “DA RHIO” diventa “Gastronomia + Rhio”.</p>
             </div>
 
             {parsed.shifts.length ? (

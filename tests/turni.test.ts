@@ -1,19 +1,26 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { gridFromOcr, headerInfo, parseGrid, resolveDay, shiftsInCell, shiftToInput, type OcrWord } from '../src/lib/turni';
+import { gridFromOcr, headerInfo, parseGrid, resolveDay, shiftPlace, shiftsInCell, shiftToInput, type OcrWord } from '../src/lib/turni';
 
 const PLACES = ['Gastronomia', 'Rhio'];
 const ocr = JSON.parse(readFileSync(new URL('./fixtures/turni-ocr.json', import.meta.url), 'utf8')) as Record<string, OcrWord[][]>;
 const TODAY = '2026-12-11';
 
-const fmt = (r: ReturnType<typeof parseGrid>) => r.shifts.map((s) => `${s.date} ${s.start}-${s.end}${s.place ? ` ${s.place}` : ''}`);
+const fmt = (r: ReturnType<typeof parseGrid>) => r.shifts.map((s) => `${s.date} ${s.start}-${s.end}${s.place ? ` ${shiftPlace(s, '?')}` : ''}`);
 
 describe('turni: celle', () => {
   it('trova orario e luogo scritti nella cella', () => {
     expect(shiftsInCell('MARCO 18:00-21:00', 'Marco', PLACES)).toEqual([{ start: '18:00', end: '21:00', place: null }]);
     expect(shiftsInCell('MARCO 17:00-21:00 GASTR e', 'marco', PLACES)).toEqual([{ start: '17:00', end: '21:00', place: 'Gastronomia' }]);
     expect(shiftsInCell('MARCO 21.00-22:00 RHIO', 'MARCO', PLACES)).toEqual([{ start: '21:00', end: '22:00', place: 'Rhio' }]);
-    expect(shiftsInCell('MARCO DA RHIO 18:00-22:00', 'MARCO', PLACES)).toEqual([{ start: '18:00', end: '22:00', place: 'Rhio' }]);
+    expect(shiftsInCell('MARCO DA RHIO 18:00-22:00', 'MARCO', PLACES)).toEqual([{ start: '18:00', end: '22:00', place: 'Rhio', joins: true }]);
+  });
+
+  it('"DA RHIO" vuol dire che il turno inizia nel luogo scelto e finisce da Rhio', () => {
+    expect(shiftPlace({ place: 'Rhio', joins: true }, 'Gastronomia')).toBe('Gastronomia + Rhio');
+    expect(shiftPlace({ place: 'Rhio', joins: true }, 'Rhio')).toBe('Rhio');
+    expect(shiftPlace({ place: 'Rhio' }, 'Gastronomia')).toBe('Rhio');
+    expect(shiftPlace({ place: null }, 'Gastronomia')).toBe('Gastronomia');
   });
 
   it('ignora i colleghi e le celle chiuse', () => {
@@ -81,7 +88,7 @@ describe('turni: screenshot dei fogli orari', () => {
       '2027-01-01 17:00-21:30',
       '2027-01-02 10:30-15:00',
       '2027-01-02 17:00-21:30',
-      '2027-01-03 18:00-22:00 Rhio',
+      '2027-01-03 18:00-22:00 ? + Rhio',
     ]);
   });
 
