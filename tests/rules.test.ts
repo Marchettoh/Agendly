@@ -86,6 +86,10 @@ describe('Firestore rules', () => {
     await assertFails(getDoc(doc(bob, 'feedTokens/tok123')));
     await assertFails(getDocs(collection(bob, 'feedTokens')));
     await assertFails(setDoc(doc(alice, 'feedTokens/mio'), { uid: 'alice' }));
+    await env.withSecurityRulesDisabled((ctx) => setDoc(doc(ctx.firestore(), 'taccaLinks/abc'), { uid: 'alice' }));
+    await assertSucceeds(getDocs(query(collection(alice, 'taccaLinks'), where('uid', '==', 'alice'))));
+    await assertFails(getDoc(doc(bob, 'taccaLinks/abc')));
+    await assertFails(setDoc(doc(alice, 'taccaLinks/mio'), { uid: 'alice' }));
   });
 
   it('profilo e token FCM: solo il proprietario', async () => {

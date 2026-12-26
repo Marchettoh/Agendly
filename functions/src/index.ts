@@ -10,6 +10,7 @@ import { processDueReminders } from './reminders';
 import { notifyNewItem, type NewItemData } from './newItems';
 import { deleteUserData } from './account';
 import { calendarForToken, rotateFeedToken } from './feed';
+import { handleTacca, setTaccaLink } from './tacca';
 import { parseClientError } from './clientErrors';
 import { deleteComments, notifyItemChanged, notifyItemDeleted, notifyNewComment, type CommentData, type SharedItem } from './changes';
 
@@ -134,4 +135,23 @@ export const clientErrors = onRequest({ region: 'europe-west8', memory: '128MiB'
   const report = parseClientError(req.body, req.get('origin'));
   if (report) logger.error(report.stack || report.message, { client: report });
   res.status(204).end();
+});
+
+/** Tacca (dieta e palestra): crea il codice di collegamento o, con enable=false, scollega. */
+export const linkTacca = onCall({ region: 'europe-west8', memory: '256MiB' }, async (request) => {
+  const uid = request.auth?.uid;
+  if (!uid) throw new HttpsError('unauthenticated', 'Accedi per collegare Tacca.');
+  const agendaId = typeof request.data?.agendaId === 'string' && /^[\w-]{1,64}$/.test(request.data.agendaId) ? request.data.agendaId : null;
+  return { token: await setTaccaLink(getFirestore(), uid, request.data?.enable !== false, agendaId) };
+});
+
+/** Tacca, da server a server (/api/tacca, rewrite di Hosting). La chiave è il codice segreto dell'utente. */
+export const taccaSync = onRequest({ region: 'europe-west8', memory: '256MiB', timeoutSeconds: 30, maxInstances: 5, invoker: 'public' }, async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  if (req.method !== 'POST') {
+    res.status(405).end();
+    return;
+  }
+  const out = await handleTacca(getFirestore(), req.body);
+  res.status(out.status).json(out.body);
 });

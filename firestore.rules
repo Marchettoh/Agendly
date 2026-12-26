@@ -142,6 +142,12 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // Collegamento con Tacca: l'id è l'impronta del codice; lo scrive solo il server.
+    match /taccaLinks/{id} {
+      allow read: if signedIn() && resource.data.uid == request.auth.uid;
+      allow write: if false;
+    }
+
     match /users/{uid} {
       allow get: if isOwner(uid);
       allow list: if false;

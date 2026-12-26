@@ -16,6 +16,13 @@
         }
       },
       {
+        "source": "/api/tacca",
+        "function": {
+          "functionId": "taccaSync",
+          "region": "europe-west8"
+        }
+      },
+      {
         "source": "/feed/**",
         "function": {
           "functionId": "calendarFeed",
