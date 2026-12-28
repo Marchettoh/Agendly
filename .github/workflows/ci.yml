@@ -30,11 +30,11 @@ jobs:
             functions/package-lock.json
             billing/package-lock.json
 
-      # L'emulatore Firestore richiede Java
+      # L'emulatore Firestore richiede Java (firebase-tools: dalla 25 in su)
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: 21
+          java-version: 25
 
       - name: Dipendenze
         run: |
