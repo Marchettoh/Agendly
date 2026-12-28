@@ -4,6 +4,7 @@ import { FieldValue, type Firestore } from 'firebase-admin/firestore';
  * Cancellazione dell'account (art. 17 GDPR): rimuove tutto ciò che appartiene all'utente.
  *
  * - users/{uid} con tutte le sottocollezioni (impegni personali, lista, token, abbonamento);
+ * - feedTokens e taccaLinks (collegamenti con calendari e Tacca);
  * - familyShares/{uid} (copie degli impegni di lavoro condivise con la famiglia);
  * - negli spazi condivisi esce come farebbe da solo. Se ne è il fondatore, lo spazio passa
  *   a un altro titolare (o, in mancanza, al primo membro); se era l'unico membro, lo spazio
@@ -62,6 +63,8 @@ export async function deleteUserData(db: Firestore, uid: string): Promise<{ agen
   // Indirizzi del feed iCal: smettono subito di funzionare.
   const feeds = await db.collection('feedTokens').where('uid', '==', uid).get();
   await Promise.all(feeds.docs.map((d) => d.ref.delete()));
+  const tacca = await db.collection('taccaLinks').where('uid', '==', uid).get();
+  await Promise.all(tacca.docs.map((d) => d.ref.delete()));
   await db.recursiveDelete(db.collection('users').doc(uid));
   return { agendasLeft, agendasDeleted };
 }

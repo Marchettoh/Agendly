@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Bell, CalendarDays, ChevronRight, CreditCard, Globe, LogOut, Moon, ShieldCheck, Smartphone, User, Users } from 'lucide-react';
+import { Bell, CalendarDays, ChevronRight, CreditCard, Dumbbell, Globe, LogOut, Moon, ShieldCheck, Smartphone, User, Users } from 'lucide-react';
 import { planName } from '../lib/plans';
 import { AccountSection } from '../components/AccountSection';
 import { CalendarsSection } from '../components/CalendarsSection';
+import { TaccaSection } from '../components/TaccaSection';
 import { PageHeader } from '../components/PageHeader';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
@@ -110,6 +111,9 @@ export default function SettingsPage() {
 
       <SectionTitle icon={<CalendarDays className="h-4 w-4" />}>Calendari</SectionTitle>
       <CalendarsSection />
+
+      <SectionTitle icon={<Dumbbell className="h-4 w-4" />}>Tacca, dieta e palestra</SectionTitle>
+      <TaccaSection />
 
       <SectionTitle icon={<Globe className="h-4 w-4" />}>Fuso orario</SectionTitle>
       <Card className="p-5">

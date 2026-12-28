@@ -1,4 +1,5 @@
 import { FirebaseError } from 'firebase/app';
+import { reportError } from './monitoring';
 
 const MESSAGES: Record<string, string> = {
   'auth/invalid-email': 'L’indirizzo email non è valido.',
@@ -35,10 +36,17 @@ const MESSAGES: Record<string, string> = {
 };
 
 export function errorMessage(err: unknown, fallback = 'Si è verificato un errore imprevisto. Riprova.'): string {
-  if (err instanceof FirebaseError) return MESSAGES[err.code] ?? fallback;
+  if (err instanceof FirebaseError) {
+    if (MESSAGES[err.code]) return MESSAGES[err.code];
+    // Codice non previsto: lo segnaliamo e lo mostriamo, così si può capire cosa è successo.
+    reportError(err);
+    return `${fallback} (codice: ${err.code})`;
+  }
   if (err && typeof err === 'object' && 'code' in err && typeof err.code === 'string' && MESSAGES[err.code]) {
     return MESSAGES[err.code];
   }
   if (err instanceof Error && err.message && /[àèéìòù]|\s(il|la|di|non)\s/i.test(err.message)) return err.message;
+  reportError(err);
+  if (err instanceof Error && err.message) return `${fallback} (${err.message.slice(0, 80)})`;
   return fallback;
 }
