@@ -136,6 +136,67 @@ service cloud.firestore {
         && (after.get('doneBy', null) == before.get('doneBy', null) || after.get('doneBy', null) in [null, request.auth.uid]);
     }
 
+    // ---- Presenze al lavoro (users/{uid}/ore e users/{uid}/timbrature) ----
+
+    function orePath(uid) {
+      return /databases/$(database)/documents/users/$(uid)/ore/impostazioni;
+    }
+
+    function validOre(d) {
+      return d.keys().hasOnly(['enabled', 'agendaId', 'dayMinutes', 'monthMinutes', 'timezone', 'updatedAt'])
+        && d.keys().hasAll(['enabled', 'agendaId', 'dayMinutes', 'monthMinutes', 'timezone'])
+        && d.enabled is bool
+        && d.dayMinutes is int && d.dayMinutes > 0 && d.dayMinutes <= 1440
+        && d.monthMinutes is int && d.monthMinutes > 0 && d.monthMinutes <= 44640
+        && d.timezone is string && d.timezone.size() > 0 && d.timezone.size() <= 64
+        // Si condividono solo con un'agenda di Casa di cui si fa parte, mai con uno spazio Lavoro.
+        && (d.agendaId == null || (d.agendaId is string && isMemberOf(agendaOf(d.agendaId)) && !isWork(agendaOf(d.agendaId))));
+    }
+
+    // Chi legge e chi lavora devono essere ancora entrambi in quella Casa.
+    function sharesOreWith(uid, ore) {
+      return ore.enabled && ore.agendaId is string
+        && isMemberOf(agendaOf(ore.agendaId)) && uid in agendaOf(ore.agendaId).members && !isWork(agendaOf(ore.agendaId));
+    }
+
+    function canClock(uid) {
+      return isOwner(uid) || (signedIn() && exists(orePath(uid)) && sharesOreWith(uid, get(orePath(uid)).data));
+    }
+
+    // Il turno in corso ha sempre id 'aperta' e nessuna uscita: ne esiste al massimo uno.
+    function validTurno(id, d) {
+      return d.keys().hasOnly(['date', 'start', 'end', 'startBy', 'startByName', 'endBy', 'endByName', 'updatedBy', 'createdAt', 'updatedAt'])
+        && d.keys().hasAll(['date', 'start', 'end', 'startBy', 'endBy', 'updatedBy', 'createdAt'])
+        && d.date is string && d.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && d.start is timestamp
+        && d.startBy is string
+        && (!('startByName' in d) || (d.startByName is string && d.startByName.size() <= 80))
+        && d.updatedBy == request.auth.uid
+        && (id == 'aperta'
+          ? (d.end == null && d.endBy == null && d.get('endByName', null) == null)
+          : (d.end is timestamp && d.end > d.start && d.end < d.start + duration.value(24, 'h')
+            && d.endBy is string && d.endByName is string && d.endByName.size() <= 80));
+    }
+
+    // Ognuno firma le proprie timbrature; chi segna l'uscita conserva la firma di chi ha segnato l'entrata.
+    function validTurnoCreate(uid, id, d) {
+      return validTurno(id, d)
+        && d.createdAt == request.time
+        && (id == 'aperta'
+          ? d.startBy == request.auth.uid
+          : (d.endBy == request.auth.uid
+            && (d.startBy == request.auth.uid
+              || d.startBy == get(/databases/$(database)/documents/users/$(uid)/timbrature/aperta).data.startBy)));
+    }
+
+    // createdAt invariato: una seconda "Entrata" non può sovrascrivere il turno già aperto.
+    function validTurnoUpdate(id, before, after) {
+      return validTurno(id, after)
+        && after.createdAt == before.createdAt
+        && after.startBy == before.startBy && after.get('startByName', null) == before.get('startByName', null)
+        && after.endBy == before.endBy && after.get('endByName', null) == before.get('endByName', null);
+    }
+
     // Indirizzi segreti del feed iCal: li crea e revoca solo il server; ognuno vede i propri.
     match /feedTokens/{token} {
       allow read: if signedIn() && resource.data.uid == request.auth.uid;
@@ -166,6 +227,23 @@ service cloud.firestore {
         allow read, delete: if isOwner(uid);
         allow create: if isOwner(uid) && validListCreate(request.resource.data);
         allow update: if isOwner(uid) && validListUpdate(resource.data, request.resource.data);
+      }
+
+      // Presenze al lavoro: ore previste e con quale agenda di Casa sono condivise. Le imposta solo l'utente.
+      match /ore/impostazioni {
+        // Un documento che non esiste ancora si può "leggere": così il familiare vede le presenze appena vengono attivate.
+        allow get: if isOwner(uid) || (signedIn() && (resource == null || sharesOreWith(uid, resource.data)));
+        allow create, update: if isOwner(uid) && validOre(request.resource.data);
+        allow delete: if isOwner(uid);
+      }
+
+      // Entrate e uscite: le segna e le corregge l'utente o, se condivise, chi è nella stessa Casa.
+      match /timbrature/{id} {
+        allow read: if canClock(uid);
+        allow create: if canClock(uid) && validTurnoCreate(uid, id, request.resource.data);
+        allow update: if canClock(uid) && validTurnoUpdate(id, resource.data, request.resource.data);
+        // resource != null: una seconda "Uscita" sullo stesso turno viene respinta invece di duplicarlo.
+        allow delete: if resource != null && canClock(uid);
       }
 
       match /fcmTokens/{tokenId} {

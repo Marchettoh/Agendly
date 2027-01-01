@@ -95,6 +95,18 @@ agendas/{id}/items/{itemId}   solo negli spazi Lavoro
 
 Nell'app: filtro **Tutto / Casa / Lavoro** in Oggi e Agenda, pagina **Team** per i titolari (settimana per dipendente, ritardi, assegnazione), gestione ruoli in *Impostazioni → Casa e Lavoro*. Un dipendente legge lo spazio Lavoro con due query (`assignees array-contains uid` e `visibility == 'team'`), le uniche che le regole gli consentono.
 
+## Presenze al lavoro
+
+Entrata, uscita e ore fatte (`src/lib/presenze.ts`, pagina `/presenze`, card in Oggi). Si attivano da *Impostazioni → Presenze al lavoro*.
+
+```
+users/{uid}/ore/impostazioni    enabled, agendaId (Casa con cui sono condivise, null = solo io), dayMinutes, monthMinutes, timezone
+users/{uid}/timbrature/aperta   turno in corso: date, start, end null, startBy, startByName, createdAt
+users/{uid}/timbrature/{id}     turno concluso: anche end, endBy, endByName
+```
+
+I membri della Casa scelta leggono le ore e possono timbrare o correggere al posto dell'utente; titolari e colleghi non le vedono. Il turno in corso ha id fisso, così le regole accettano una sola entrata e una sola uscita anche se si preme in due. Un turno aperto da più di 14 ore è un'uscita dimenticata e non viene contato finché non si scrive l'orario.
+
 ## Sito vetrina e ingresso nell'app
 
 La radice del dominio (`/`) è il **sito vetrina** statico di Agendly; la web app vive in `app.html` e risponde a tutte le altre rotte.

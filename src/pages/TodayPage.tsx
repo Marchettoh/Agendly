@@ -6,6 +6,7 @@ import { ItemCard } from '../components/ItemCard';
 import { UrgentBanner } from '../components/UrgentBanner';
 import { MoveSheet } from '../components/MoveSheet';
 import { ScopeSwitch } from '../components/Spaces';
+import { PresenzeCards } from '../components/Presenze';
 import { ListaCard } from '../components/ListaCard';
 import { GetStartedCard } from '../components/GetStartedCard';
 import { EmptyState } from '../components/ui/EmptyState';
@@ -81,6 +82,8 @@ export default function TodayPage() {
       <UrgentBanner items={urgent} timezone={timezone} now={now} />
 
       <GetStartedCard />
+
+      <PresenzeCards />
 
       {managedWork.length > 0 && scope !== 'casa' && (
         <Link to="/team" className="mb-5 flex items-center gap-3 rounded-2xl border border-indigo-100 bg-indigo-50 p-4 text-sm text-indigo-900 dark:border-indigo-500/30 dark:bg-indigo-500/10 dark:text-indigo-200">

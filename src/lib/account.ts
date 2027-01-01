@@ -100,12 +100,14 @@ const serialize = (v: unknown): unknown =>
  */
 export async function exportMyData(user: User, profile: UserProfile | null, items: Item[], agendas: Agenda[]): Promise<void> {
   const lista = await getDocs(collection(getFirebase().db, 'users', user.uid, 'lista')).catch(() => null);
+  const timbrature = await getDocs(collection(getFirebase().db, 'users', user.uid, 'timbrature')).catch(() => null);
   const data = {
     esportatoIl: new Date().toISOString(),
     account: { uid: user.uid, email: user.email, emailVerificata: user.emailVerified, creato: user.metadata.creationTime },
     profilo: profile,
     impegni: items,
     lista: lista?.docs.map((d) => ({ id: d.id, ...d.data() })) ?? [],
+    presenze: timbrature?.docs.map((d) => ({ id: d.id, ...d.data() })) ?? [],
     spazi: agendas.map((a) => ({ id: a.id, nome: a.name, tipo: a.kind ?? 'casa', fondatore: a.ownerId === user.uid, membri: Object.values(a.memberNames ?? {}) })),
   };
   const day = new Date().toISOString().slice(0, 10);
