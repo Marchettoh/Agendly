@@ -278,6 +278,9 @@ export function OreForm({ current, onSaved }: { current: OreSettings | null; onS
           </option>
         ))}
       </Select>
+      <p className="text-xs text-slate-500 dark:text-slate-400">
+        Se hai importato i turni dal foglio orari, dopo 10 minuti senza entrata arriva una notifica a te e a chi può timbrare.
+      </p>
       <Button type="submit" block loading={busy}>
         {current?.enabled ? 'Salva' : 'Attiva le presenze'}
       </Button>

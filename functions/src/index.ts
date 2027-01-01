@@ -11,6 +11,7 @@ import { notifyNewItem, type NewItemData } from './newItems';
 import { deleteUserData } from './account';
 import { calendarForToken, rotateFeedToken } from './feed';
 import { handleTacca, setTaccaLink } from './tacca';
+import { remindMissingClockIns } from './presenze';
 import { parseClientError } from './clientErrors';
 import { deleteComments, notifyItemChanged, notifyItemDeleted, notifyNewComment, type CommentData, type SharedItem } from './changes';
 
@@ -22,6 +23,15 @@ export const sendDueReminders = onSchedule(
   async () => {
     const result = await processDueReminders(getFirestore(), getMessaging());
     if (result.processed) logger.info('Promemoria elaborati', result);
+  },
+);
+
+/** Turno iniziato e nessuna entrata segnata: avviso a chi lavora e alla famiglia con cui condivide le ore. */
+export const remindClockIn = onSchedule(
+  { schedule: 'every 5 minutes', timeZone: 'Europe/Rome', region: 'europe-west1', memory: '256MiB', timeoutSeconds: 120, retryCount: 0 },
+  async () => {
+    const result = await remindMissingClockIns(getFirestore(), getMessaging());
+    if (result.sent) logger.info('Avvisi entrata inviati', result);
   },
 );
 

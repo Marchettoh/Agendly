@@ -60,7 +60,7 @@ export function useReminderWatcher() {
       // Nuovo impegno di un collega/familiare: avviso urgente anche con l'app aperta.
       if (d.kind === 'nuovo') showLocalNotification({ title: d.title ?? 'Nuovo impegno', body: d.body ?? '', itemId: d.itemId ?? '', tag: d.tag ?? '', urgent: true });
       const title = d.kind === 'nuovo' ? (d.title ?? 'Nuovo impegno') : (d.itemTitle ?? d.title ?? payload.notification?.title ?? 'Agendly');
-      toast.show(title, d.urgent === 'true' ? 'error' : 'info', d.itemId ? { label: 'Apri', onClick: () => navigate(`/voce/${d.itemId}`) } : undefined);
+      toast.show(title, d.urgent === 'true' ? 'error' : 'info', d.itemId ? { label: 'Apri', onClick: () => navigate(`/voce/${d.itemId}`) } : d.kind === 'presenza' ? { label: 'Timbra', onClick: () => navigate('/presenze') } : undefined);
     }).then((u) => (unsub = u));
     return () => unsub?.();
   }, [toast, navigate]);
