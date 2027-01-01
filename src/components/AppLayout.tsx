@@ -1,10 +1,11 @@
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
-import { Bell, Briefcase, CalendarDays, Home, Plus, Settings } from 'lucide-react';
+import { Bell, Briefcase, CalendarDays, Clock, Home, Plus, Settings } from 'lucide-react';
 import clsx from 'clsx';
 import { Logo } from './Logo';
 import { OfflineBanner } from './OfflineBanner';
 import { AccountBanners } from './AccountBanners';
 import { useReminderWatcher } from '../hooks/useReminderWatcher';
+import { usePresenti } from '../hooks/usePresenze';
 import { useData } from '../contexts/DataContext';
 
 type NavItem = { to: string; label: string; icon: typeof Home; end?: boolean; primary?: boolean };
@@ -17,6 +18,7 @@ const BASE_NAV: NavItem[] = [
   { to: '/impostazioni', label: 'Impostazioni', icon: Settings },
 ];
 const TEAM_NAV: NavItem = { to: '/team', label: 'Team', icon: Briefcase };
+const ORE_NAV: NavItem = { to: '/presenze', label: 'Presenze', icon: Clock };
 
 export function AppLayout() {
   const { pathname } = useLocation();
@@ -24,8 +26,9 @@ export function AppLayout() {
   const hideNav = pathname.startsWith('/nuovo') || pathname.includes('/modifica');
   const { managedWork } = useData();
   const showTeam = managedWork.length > 0;
-  // Desktop: Team dopo Agenda. Mobile: la barra resta a 5 voci, il Team si apre dalla card in Oggi.
-  const NAV = showTeam ? [...BASE_NAV.slice(0, 2), TEAM_NAV, ...BASE_NAV.slice(2)] : BASE_NAV;
+  const showOre = usePresenti().presenti.length > 0;
+  // Desktop: Team e Presenze dopo Agenda. Mobile: la barra resta a 5 voci, si aprono dalle card in Oggi.
+  const NAV = [...BASE_NAV.slice(0, 2), ...(showTeam ? [TEAM_NAV] : []), ...(showOre ? [ORE_NAV] : []), ...BASE_NAV.slice(2)];
   const MOBILE_NAV = BASE_NAV;
 
   return (

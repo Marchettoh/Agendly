@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Bell, CalendarDays, ChevronRight, CreditCard, Dumbbell, Globe, LogOut, Moon, ShieldCheck, Smartphone, User, Users } from 'lucide-react';
+import { Bell, CalendarDays, ChevronRight, Clock, CreditCard, Dumbbell, Globe, LogOut, Moon, ShieldCheck, Smartphone, User, Users } from 'lucide-react';
 import { planName } from '../lib/plans';
 import { AccountSection } from '../components/AccountSection';
 import { CalendarsSection } from '../components/CalendarsSection';
@@ -104,6 +104,17 @@ export default function SettingsPage() {
           <div className="flex-1">
             <p className="font-medium text-ink dark:text-slate-100">{agendas.length ? `${agendas.length} ${agendas.length === 1 ? 'spazio condiviso' : 'spazi condivisi'}` : 'Condividi con la famiglia o la tua azienda'}</p>
             <p className="text-sm text-slate-500">Nuovi impegni in: {agendaName(defaultAgendaId) ?? 'Personale'}</p>
+          </div>
+          <ChevronRight className="h-5 w-5 text-slate-400" />
+        </Card>
+      </Link>
+
+      <SectionTitle icon={<Clock className="h-4 w-4" />}>Presenze al lavoro</SectionTitle>
+      <Link to="/presenze">
+        <Card className="flex items-center gap-3 p-5 transition hover:border-brand/30">
+          <div className="flex-1">
+            <p className="font-medium text-ink dark:text-slate-100">Entrate, uscite e ore fatte</p>
+            <p className="text-sm text-slate-500">Conta le ore al giorno e al mese, anche con l’aiuto della famiglia</p>
           </div>
           <ChevronRight className="h-5 w-5 text-slate-400" />
         </Card>
