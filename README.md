@@ -107,6 +107,8 @@ users/{uid}/timbrature/{id}     turno concluso: anche end, endBy, endByName
 
 I membri della Casa scelta leggono le ore e possono timbrare o correggere al posto dell'utente; titolari e colleghi non le vedono. Il turno in corso ha id fisso, così le regole accettano una sola entrata e una sola uscita anche se si preme in due. Un turno aperto da più di 14 ore è un'uscita dimenticata e non viene contato finché non si scrive l'orario.
 
+La funzione `remindClockIn` (ogni 5 minuti, `functions/src/presenze.ts`) avvisa chi lavora e quella Casa quando un turno importato dal foglio orari (`sourceUid` `turno:…`) è iniziato da almeno 10 minuti senza entrata.
+
 ## Sito vetrina e ingresso nell'app
 
 La radice del dominio (`/`) è il **sito vetrina** statico di Agendly; la web app vive in `app.html` e risponde a tutte le altre rotte.
